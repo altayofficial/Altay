@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "3efd0f2e9db4ce0659a94afd8d15de18",
+    "content-hash": "9674ca37775d164f63ba8b31ae536de5",
     "packages": [
         {
             "name": "adhocore/json-comment",
@@ -229,47 +229,6 @@
             "published-time": "2026-11-19T10:39:00+00:00"
         },
         {
-            "name": "altayofficial/dtls",
-            "version": "1.0.3",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/altayofficial/dtls.git",
-                "reference": "6fb1f45035732b39e70a8380aa3ddd0880fd07e7"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/dtls/zipball/6fb1f45035732b39e70a8380aa3ddd0880fd07e7",
-                "reference": "6fb1f45035732b39e70a8380aa3ddd0880fd07e7",
-                "shasum": ""
-            },
-            "require": {
-                "ext-hash": "*",
-                "ext-openssl": "*",
-                "php": "^8.1"
-            },
-            "require-dev": {
-                "phpstan/phpstan": "^2.0",
-                "phpunit/phpunit": "^10.5"
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "altay\\dtls\\": "src/"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "GPL-3.0-or-later"
-            ],
-            "description": "Pure PHP DTLS 1.2 - no FFI, no native libraries",
-            "support": {
-                "issues": "https://github.com/altayofficial/dtls/issues",
-                "source": "https://github.com/altayofficial/dtls/tree/1.0.3"
-            },
-            "time": "2026-11-29T14:45:09+00:00",
-            "published-time": "2026-12-01T14:01:15+00:00"
-        },
-        {
             "name": "altayofficial/errorhandler",
             "version": "0.7.2",
             "source": {
@@ -446,56 +405,63 @@
             "published-time": "2026-08-10T21:02:55+00:00"
         },
         {
-            "name": "altayofficial/network",
-            "version": "1.7.2",
+            "name": "altayofficial/netherlib",
+            "version": "1.1.1",
             "source": {
                 "type": "git",
-                "url": "https://github.com/altayofficial/Network.git",
-                "reference": "552c182f6d10e45f8b97d197608bf1970c69fcca"
+                "url": "https://github.com/altayofficial/NetherLib.git",
+                "reference": "ae6e166de3296acec0baaf91e62e0cd7dad62db8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/Network/zipball/552c182f6d10e45f8b97d197608bf1970c69fcca",
-                "reference": "552c182f6d10e45f8b97d197608bf1970c69fcca",
+                "url": "https://api.github.com/repos/altayofficial/NetherLib/zipball/ae6e166de3296acec0baaf91e62e0cd7dad62db8",
+                "reference": "ae6e166de3296acec0baaf91e62e0cd7dad62db8",
                 "shasum": ""
             },
             "require": {
                 "altayofficial/binaryutils": "^0.2.8",
                 "altayofficial/log": "^0.4.1",
+                "ext-datachannel": "^0.1.0",
                 "ext-gmp": "*",
                 "ext-openssl": "*",
                 "ext-sockets": "*",
                 "php": "^8.1",
                 "psr/log": "^3.0",
-                "react/event-loop": "^1.5"
-            },
-            "require-dev": {
-                "altayofficial/webrtc": "^1.9.8",
-                "phpstan/phpstan": "^2.0",
-                "phpunit/phpunit": "^10.5",
+                "react/event-loop": "^1.5",
                 "react/http": "^1.11"
             },
-            "suggest": {
-                "altayofficial/webrtc": "Required for the NetherNet transport",
-                "react/http": "Required for NetherNet endpoint signalling over HTTP"
+            "require-dev": {
+                "phpstan/phpstan": "^2.0",
+                "phpunit/phpunit": "^10.5"
             },
             "type": "library",
             "autoload": {
                 "psr-4": {
-                    "altay\\network\\": "src/"
+                    "altay\\netherlib\\": "src/"
                 }
             },
-            "notification-url": "https://packagist.org/downloads/",
+            "autoload-dev": {
+                "psr-4": {
+                    "altay\\netherlib\\tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "phpunit"
+                ],
+                "analyse": [
+                    "phpstan analyse"
+                ]
+            },
             "license": [
                 "GPL-3.0-or-later"
             ],
-            "description": "Central network library for Altay family written in PHP",
+            "description": "NetherNet server and client for Minecraft: Bedrock Edition, written in PHP",
             "support": {
-                "issues": "https://github.com/altayofficial/Network/issues",
-                "source": "https://github.com/altayofficial/Network/tree/1.7.2"
+                "source": "https://github.com/altayofficial/NetherLib/tree/1.1.1",
+                "issues": "https://github.com/altayofficial/NetherLib/issues"
             },
-            "time": "2026-12-17T12:46:15+00:00",
-            "published-time": "2026-12-17T12:46:20+00:00"
+            "time": "2026-12-29T18:57:09+00:00"
         },
         {
             "name": "altayofficial/snooze",
@@ -540,85 +506,6 @@
             },
             "time": "2026-11-19T10:32:30+00:00",
             "published-time": "2026-11-19T10:39:17+00:00"
-        },
-        {
-            "name": "altayofficial/webrtc",
-            "version": "1.9.8",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/altayofficial/webrtc.git",
-                "reference": "2daa1a638a970926a9f416083b483de09e659878"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/webrtc/zipball/2daa1a638a970926a9f416083b483de09e659878",
-                "reference": "2daa1a638a970926a9f416083b483de09e659878",
-                "shasum": ""
-            },
-            "require": {
-                "altayofficial/dtls": "^1.0.3",
-                "evenement/evenement": "^3.0",
-                "ext-gmp": "*",
-                "php": "^8.1",
-                "psr/log": "^3.0",
-                "ramsey/uuid": "^4.7",
-                "react/async": "^4.3",
-                "react/datagram": "^1.10",
-                "react/dns": "^1.13",
-                "react/event-loop": "^1.5",
-                "react/promise": "^3.2",
-                "react/socket": "^1.16",
-                "symfony/polyfill-php84": "^1.31"
-            },
-            "replace": {
-                "quasarstream/datachannel": "v1.0.0",
-                "quasarstream/dtls": "v1.0.0",
-                "quasarstream/exception": "v1.0.0",
-                "quasarstream/ice": "v1.0.3",
-                "quasarstream/mdns": "v1.0.0",
-                "quasarstream/mixin": "v1.0.0",
-                "quasarstream/ntp": "v1.0.0",
-                "quasarstream/rtp-parameter": "v1.0.0",
-                "quasarstream/sctp": "v1.0.0",
-                "quasarstream/sdp": "v1.0.0",
-                "quasarstream/stats": "v1.0.0",
-                "quasarstream/stun": "v1.0.1",
-                "quasarstream/turn": "v1.0.0",
-                "quasarstream/webrtc": "v1.0.3"
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "Webrtc\\ICE\\": "src/ice/src/",
-                    "Webrtc\\NTP\\": "src/ntp/src/",
-                    "Webrtc\\SDP\\": "src/sdp/src/",
-                    "Webrtc\\DTLS\\": "src/dtls/src/",
-                    "Webrtc\\MDNS\\": "src/mdns/src/",
-                    "Webrtc\\SCTP\\": "src/sctp/src/",
-                    "Webrtc\\STUN\\": "src/stun/src/",
-                    "Webrtc\\TURN\\": "src/turn/src/",
-                    "Webrtc\\Mixin\\": "src/mixin/src/",
-                    "Webrtc\\Stats\\": "src/stats/src/",
-                    "Webrtc\\Webrtc\\": "src/webrtc/src/",
-                    "Webrtc\\Exception\\": "src/exception/src/",
-                    "Webrtc\\DataChannel\\": "src/datachannel/src/",
-                    "Webrtc\\RTPParameter\\": "src/rtp-parameter/src/"
-                },
-                "classmap": [
-                    "src/turn/src/Trait/TurnConnection.php"
-                ]
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "BSD-3-Clause"
-            ],
-            "description": "A WebRTC library designed special for Altay family",
-            "support": {
-                "issues": "https://github.com/altayofficial/webrtc/issues",
-                "source": "https://github.com/altayofficial/webrtc/tree/1.9.8"
-            },
-            "time": "2026-12-17T12:45:47+00:00",
-            "published-time": "2026-12-17T12:45:53+00:00"
         },
         {
             "name": "altayofficial/worldupgraderschemas",
@@ -809,7 +696,8 @@
                 "issues": "https://github.com/php-fig/http-message-util/issues",
                 "source": "https://github.com/php-fig/http-message-util/tree/1.1.5"
             },
-            "time": "2020-11-24T22:02:12+00:00"
+            "time": "2020-11-24T22:02:12+00:00",
+            "published-time": "2020-11-24T22:02:59+00:00"
         },
         {
             "name": "netresearch/jsonmapper",
@@ -1174,82 +1062,6 @@
             "time": "2026-09-16T11:39:30+00:00"
         },
         {
-            "name": "react/async",
-            "version": "v4.3.0",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/reactphp/async.git",
-                "reference": "635d50e30844a484495713e8cb8d9e079c0008a5"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/reactphp/async/zipball/635d50e30844a484495713e8cb8d9e079c0008a5",
-                "reference": "635d50e30844a484495713e8cb8d9e079c0008a5",
-                "shasum": ""
-            },
-            "require": {
-                "php": ">=8.1",
-                "react/event-loop": "^1.2",
-                "react/promise": "^3.2 || ^2.8 || ^1.2.1"
-            },
-            "require-dev": {
-                "phpstan/phpstan": "1.10.39",
-                "phpunit/phpunit": "^9.6"
-            },
-            "type": "library",
-            "autoload": {
-                "files": [
-                    "src/functions_include.php"
-                ],
-                "psr-4": {
-                    "React\\Async\\": "src/"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Christian Lück",
-                    "email": "christian@clue.engineering",
-                    "homepage": "https://clue.engineering/"
-                },
-                {
-                    "name": "Cees-Jan Kiewiet",
-                    "email": "reactphp@ceesjankiewiet.nl",
-                    "homepage": "https://wyrihaximus.net/"
-                },
-                {
-                    "name": "Jan Sorgalla",
-                    "email": "jsorgalla@gmail.com",
-                    "homepage": "https://sorgalla.com/"
-                },
-                {
-                    "name": "Chris Boden",
-                    "email": "cboden@gmail.com",
-                    "homepage": "https://cboden.dev/"
-                }
-            ],
-            "description": "Async utilities and fibers for ReactPHP",
-            "keywords": [
-                "async",
-                "reactphp"
-            ],
-            "support": {
-                "issues": "https://github.com/reactphp/async/issues",
-                "source": "https://github.com/reactphp/async/tree/v4.3.0"
-            },
-            "funding": [
-                {
-                    "url": "https://opencollective.com/reactphp",
-                    "type": "open_collective"
-                }
-            ],
-            "time": "2024-06-04T14:40:02+00:00",
-            "published-time": "2024-06-04T14:42:16+00:00"
-        },
-        {
             "name": "react/cache",
             "version": "v1.2.0",
             "source": {
@@ -1321,88 +1133,6 @@
             ],
             "time": "2022-11-30T15:59:55+00:00",
             "published-time": "2022-11-30T16:03:35+00:00"
-        },
-        {
-            "name": "react/datagram",
-            "version": "v1.10.0",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/reactphp/datagram.git",
-                "reference": "9236e1f5a67a6029be17d551e9858c487836c301"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/reactphp/datagram/zipball/9236e1f5a67a6029be17d551e9858c487836c301",
-                "reference": "9236e1f5a67a6029be17d551e9858c487836c301",
-                "shasum": ""
-            },
-            "require": {
-                "evenement/evenement": "^3.0 || ^2.0 || ^1.0",
-                "php": ">=5.3",
-                "react/dns": "^1.13",
-                "react/event-loop": "^1.2",
-                "react/promise": "^3.2 || ^2.1 || ^1.2"
-            },
-            "require-dev": {
-                "phpunit/phpunit": "^9.6 || ^5.7 || ^4.8.36",
-                "react/async": "^4.3 || ^3 || ^2"
-            },
-            "type": "library",
-            "autoload": {
-                "psr-4": {
-                    "React\\Datagram\\": "src/"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Christian Lück",
-                    "email": "christian@clue.engineering",
-                    "homepage": "https://clue.engineering/"
-                },
-                {
-                    "name": "Cees-Jan Kiewiet",
-                    "email": "reactphp@ceesjankiewiet.nl",
-                    "homepage": "https://wyrihaximus.net/"
-                },
-                {
-                    "name": "Jan Sorgalla",
-                    "email": "jsorgalla@gmail.com",
-                    "homepage": "https://sorgalla.com/"
-                },
-                {
-                    "name": "Chris Boden",
-                    "email": "cboden@gmail.com",
-                    "homepage": "https://cboden.dev/"
-                }
-            ],
-            "description": "Event-driven UDP datagram socket client and server for ReactPHP",
-            "homepage": "https://github.com/reactphp/datagram",
-            "keywords": [
-                "Socket",
-                "async",
-                "client",
-                "datagram",
-                "dgram",
-                "reactphp",
-                "server",
-                "udp"
-            ],
-            "support": {
-                "issues": "https://github.com/reactphp/datagram/issues",
-                "source": "https://github.com/reactphp/datagram/tree/v1.10.0"
-            },
-            "funding": [
-                {
-                    "url": "https://opencollective.com/reactphp",
-                    "type": "open_collective"
-                }
-            ],
-            "time": "2024-09-06T11:22:35+00:00",
-            "published-time": "2024-09-06T11:49:15+00:00"
         },
         {
             "name": "react/dns",
@@ -1953,87 +1683,6 @@
             ],
             "time": "2026-11-04T08:16:31+00:00",
             "published-time": "2026-11-04T11:24:13+00:00"
-        },
-        {
-            "name": "symfony/polyfill-php84",
-            "version": "v1.43.0",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/symfony/polyfill-php84.git",
-                "reference": "22c6548499cbe5c5bb072fc0c42312dff062a015"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/symfony/polyfill-php84/zipball/22c6548499cbe5c5bb072fc0c42312dff062a015",
-                "reference": "22c6548499cbe5c5bb072fc0c42312dff062a015",
-                "shasum": ""
-            },
-            "require": {
-                "php": ">=7.2"
-            },
-            "type": "library",
-            "extra": {
-                "thanks": {
-                    "url": "https://github.com/symfony/polyfill",
-                    "name": "symfony/polyfill"
-                }
-            },
-            "autoload": {
-                "files": [
-                    "bootstrap.php"
-                ],
-                "psr-4": {
-                    "Symfony\\Polyfill\\Php84\\": ""
-                },
-                "classmap": [
-                    "Resources/stubs"
-                ]
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Nicolas Grekas",
-                    "email": "p@tchwork.com"
-                },
-                {
-                    "name": "Symfony Community",
-                    "homepage": "https://symfony.com/contributors"
-                }
-            ],
-            "description": "Symfony polyfill backporting some PHP 8.4+ features to lower PHP versions",
-            "homepage": "https://symfony.com",
-            "keywords": [
-                "compatibility",
-                "polyfill",
-                "portable",
-                "shim"
-            ],
-            "support": {
-                "source": "https://github.com/symfony/polyfill-php84/tree/v1.43.0"
-            },
-            "funding": [
-                {
-                    "url": "https://symfony.com/sponsor",
-                    "type": "custom"
-                },
-                {
-                    "url": "https://github.com/fabpot",
-                    "type": "github"
-                },
-                {
-                    "url": "https://github.com/nicolas-grekas",
-                    "type": "github"
-                },
-                {
-                    "url": "https://tidelift.com/funding/github/packagist/symfony/symfony",
-                    "type": "tidelift"
-                }
-            ],
-            "time": "2026-09-23T22:01:09+00:00",
-            "published-time": "2026-09-30T10:23:33+00:00"
         }
     ],
     "packages-dev": [
@@ -3865,6 +3514,7 @@
         "ext-ctype": "*",
         "ext-curl": "*",
         "ext-date": "*",
+        "ext-datachannel": "^0.1.1",
         "ext-encoding": "~1.0.0",
         "ext-gmp": "*",
         "ext-hash": "*",

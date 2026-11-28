@@ -25,12 +25,18 @@ declare(strict_types=1);
 
 namespace pocketmine\entity;
 
-use Ahc\Json\Comment as CommentedJsonDecoder;
 use pocketmine\utils\Limits;
 use function implode;
 use function in_array;
+use function json_decode;
 use function json_encode;
+use function json_last_error;
+use function json_last_error_msg;
+use function preg_last_error_msg;
+use function preg_replace_callback;
+use function str_replace;
 use function strlen;
+use const JSON_ERROR_NONE;
 use const JSON_THROW_ON_ERROR;
 
 final class Skin{
@@ -40,6 +46,14 @@ final class Skin{
 		128 * 64 * 4,
 		128 * 128 * 4
 	];
+
+	/**
+	 * Matches what has to go before geometry which isn't strict JSON can be decoded: comments, and commas left in
+	 * front of a closing bracket. Strings are matched as well, so that nothing inside one is taken for either.
+	 * Every alternative also ends at the end of the data, so that an unfinished string or comment is read once and
+	 * not again from every quote or slash inside it.
+	 */
+	private const GEOMETRY_NON_JSON_REGEX = '~"(?:[^"\\\\]++|\\\\(?:.|\z))*+(?:"|\z)|//[^\n]*+|/\*(?:[^*]++|\*(?!/))*+(?:\*/|\z)|,(?=(?:\s++|//[^\n]*+|/\*(?:[^*]++|\*(?!/))*+\*/)*+[\]}])~s';
 
 	private string $skinId;
 	private string $skinData;
@@ -70,11 +84,7 @@ final class Skin{
 		}
 
 		if($geometryData !== ""){
-			try{
-				$decodedGeometry = (new CommentedJsonDecoder())->decode($geometryData);
-			}catch(\RuntimeException $e){
-				throw new InvalidSkinException("Invalid geometry data: " . $e->getMessage(), 0, $e);
-			}
+			$decodedGeometry = self::decodeGeometry($geometryData);
 
 			/*
 			 * Hack to cut down on network overhead due to skins, by un-pretty-printing geometry JSON.
@@ -96,6 +106,34 @@ final class Skin{
 		$this->capeData = $capeData;
 		$this->geometryName = $geometryName;
 		$this->geometryData = $geometryData;
+	}
+
+	/**
+	 * The game takes geometry with comments, trailing commas and line breaks inside strings, and some skins have
+	 * them. Most don't, and those are decoded as they are.
+	 *
+	 * @throws InvalidSkinException
+	 */
+	private static function decodeGeometry(string $geometryData) : mixed{
+		$decoded = json_decode($geometryData);
+		if(json_last_error() === JSON_ERROR_NONE){
+			return $decoded;
+		}
+
+		//this runs on whatever a client sends before it has logged in, so it has to stay linear in its size
+		$strictJson = preg_replace_callback(
+			self::GEOMETRY_NON_JSON_REGEX,
+			static fn(array $match) : string => $match[0][0] === '"' ? str_replace(["\n", "\r"], ['\n', '\r'], $match[0]) : "",
+			$geometryData
+		);
+		if($strictJson === null){
+			throw new InvalidSkinException("Invalid geometry data: " . preg_last_error_msg());
+		}
+		$decoded = json_decode($strictJson);
+		if(json_last_error() !== JSON_ERROR_NONE){
+			throw new InvalidSkinException("Invalid geometry data: " . json_last_error_msg());
+		}
+		return $decoded;
 	}
 
 	public function getSkinId() : string{

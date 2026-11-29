@@ -25,16 +25,13 @@ declare(strict_types=1);
 
 namespace pocketmine\entity;
 
+use Ahc\Json\Comment as CommentedJsonDecoder;
 use pocketmine\utils\Limits;
 use function implode;
 use function in_array;
 use function json_decode;
 use function json_encode;
 use function json_last_error;
-use function json_last_error_msg;
-use function preg_last_error_msg;
-use function preg_replace_callback;
-use function str_replace;
 use function strlen;
 use const JSON_ERROR_NONE;
 use const JSON_THROW_ON_ERROR;
@@ -48,12 +45,10 @@ final class Skin{
 	];
 
 	/**
-	 * Matches what has to go before geometry which isn't strict JSON can be decoded: comments, and commas left in
-	 * front of a closing bracket. Strings are matched as well, so that nothing inside one is taken for either.
-	 * Every alternative also ends at the end of the data, so that an unfinished string or comment is read once and
-	 * not again from every quote or slash inside it.
+	 * Geometry which isn't strict JSON goes through a decoder that gets slow quickly as it grows, so it's only
+	 * accepted up to this size. Strict JSON has no such limit.
 	 */
-	private const GEOMETRY_NON_JSON_REGEX = '~"(?:[^"\\\\]++|\\\\(?:.|\z))*+(?:"|\z)|//[^\n]*+|/\*(?:[^*]++|\*(?!/))*+(?:\*/|\z)|,(?=(?:\s++|//[^\n]*+|/\*(?:[^*]++|\*(?!/))*+\*/)*+[\]}])~s';
+	private const MAX_LOOSE_GEOMETRY_SIZE = 256 * 1024;
 
 	private string $skinId;
 	private string $skinData;
@@ -109,8 +104,8 @@ final class Skin{
 	}
 
 	/**
-	 * The game takes geometry with comments, trailing commas and line breaks inside strings, and some skins have
-	 * them. Most don't, and those are decoded as they are.
+	 * The game takes geometry with comments and trailing commas, and some skins have them. Most don't, and those
+	 * are decoded as they are.
 	 *
 	 * @throws InvalidSkinException
 	 */
@@ -120,20 +115,16 @@ final class Skin{
 			return $decoded;
 		}
 
-		//this runs on whatever a client sends before it has logged in, so it has to stay linear in its size
-		$strictJson = preg_replace_callback(
-			self::GEOMETRY_NON_JSON_REGEX,
-			static fn(array $match) : string => $match[0][0] === '"' ? str_replace(["\n", "\r"], ['\n', '\r'], $match[0]) : "",
-			$geometryData
-		);
-		if($strictJson === null){
-			throw new InvalidSkinException("Invalid geometry data: " . preg_last_error_msg());
+		//the comment stripper copies everything read so far for each trailing comma, and this runs before the
+		//player is authenticated, so keep big inputs away from it
+		if(strlen($geometryData) > self::MAX_LOOSE_GEOMETRY_SIZE){
+			throw new InvalidSkinException("Invalid geometry data: not strict JSON, and larger than " . self::MAX_LOOSE_GEOMETRY_SIZE . " bytes");
 		}
-		$decoded = json_decode($strictJson);
-		if(json_last_error() !== JSON_ERROR_NONE){
-			throw new InvalidSkinException("Invalid geometry data: " . json_last_error_msg());
+		try{
+			return (new CommentedJsonDecoder())->decode($geometryData);
+		}catch(\RuntimeException $e){
+			throw new InvalidSkinException("Invalid geometry data: " . $e->getMessage(), 0, $e);
 		}
-		return $decoded;
 	}
 
 	public function getSkinId() : string{

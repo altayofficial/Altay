@@ -29,8 +29,11 @@ use Ahc\Json\Comment as CommentedJsonDecoder;
 use pocketmine\utils\Limits;
 use function implode;
 use function in_array;
+use function json_decode;
 use function json_encode;
+use function json_last_error;
 use function strlen;
+use const JSON_ERROR_NONE;
 use const JSON_THROW_ON_ERROR;
 
 final class Skin{
@@ -40,6 +43,12 @@ final class Skin{
 		128 * 64 * 4,
 		128 * 128 * 4
 	];
+
+	/**
+	 * Geometry which isn't strict JSON goes through a decoder that gets slow quickly as it grows, so it's only
+	 * accepted up to this size. Strict JSON has no such limit.
+	 */
+	private const MAX_LOOSE_GEOMETRY_SIZE = 256 * 1024;
 
 	private string $skinId;
 	private string $skinData;
@@ -70,11 +79,7 @@ final class Skin{
 		}
 
 		if($geometryData !== ""){
-			try{
-				$decodedGeometry = (new CommentedJsonDecoder())->decode($geometryData);
-			}catch(\RuntimeException $e){
-				throw new InvalidSkinException("Invalid geometry data: " . $e->getMessage(), 0, $e);
-			}
+			$decodedGeometry = self::decodeGeometry($geometryData);
 
 			/*
 			 * Hack to cut down on network overhead due to skins, by un-pretty-printing geometry JSON.
@@ -83,7 +88,12 @@ final class Skin{
 			 * Not only that, they are pretty-printed.
 			 * TODO: find out what model crap can be safely dropped from the packet (unless it gets fixed first)
 			 */
-			$geometryData = json_encode($decodedGeometry, JSON_THROW_ON_ERROR);
+			try{
+				$geometryData = json_encode($decodedGeometry, JSON_THROW_ON_ERROR);
+			}catch(\JsonException $e){
+				//a number too large for a float decodes to INF, which can't be encoded again
+				throw new InvalidSkinException("Invalid geometry data: " . $e->getMessage(), 0, $e);
+			}
 		}
 
 		$this->skinId = $skinId;
@@ -91,6 +101,30 @@ final class Skin{
 		$this->capeData = $capeData;
 		$this->geometryName = $geometryName;
 		$this->geometryData = $geometryData;
+	}
+
+	/**
+	 * The game takes geometry with comments and trailing commas, and some skins have them. Most don't, and those
+	 * are decoded as they are.
+	 *
+	 * @throws InvalidSkinException
+	 */
+	private static function decodeGeometry(string $geometryData) : mixed{
+		$decoded = json_decode($geometryData);
+		if(json_last_error() === JSON_ERROR_NONE){
+			return $decoded;
+		}
+
+		//the comment stripper copies everything read so far for each trailing comma, and this runs before the
+		//player is authenticated, so keep big inputs away from it
+		if(strlen($geometryData) > self::MAX_LOOSE_GEOMETRY_SIZE){
+			throw new InvalidSkinException("Invalid geometry data: not strict JSON, and larger than " . self::MAX_LOOSE_GEOMETRY_SIZE . " bytes");
+		}
+		try{
+			return (new CommentedJsonDecoder())->decode($geometryData);
+		}catch(\RuntimeException $e){
+			throw new InvalidSkinException("Invalid geometry data: " . $e->getMessage(), 0, $e);
+		}
 	}
 
 	public function getSkinId() : string{

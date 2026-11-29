@@ -27,6 +27,7 @@ namespace pocketmine\network\mcpe\auth;
 
 use PHPUnit\Framework\TestCase;
 use pocketmine\network\mcpe\JwtUtils;
+use function base64_encode;
 use function openssl_pkey_get_private;
 use function str_repeat;
 use function strrpos;
@@ -108,6 +109,21 @@ PEM;
 		$this->expectException(VerifyLoginException::class);
 		$this->expectExceptionMessage("Invalid JWT audience");
 		AuthJwtHelper::validateSelfSignedAuthToken(self::signedToken($audience, $key), JwtUtils::emitDerPublicKey($key), AuthJwtHelper::MOJANG_AUDIENCE);
+	}
+
+	/**
+	 * The client data is megabytes of skin, and all the worker needs from it is the key in its header. A payload
+	 * which isn't even JSON shows it is left alone: only the signature is found wrong, as it was made for
+	 * another payload.
+	 */
+	public function testClientDataPayloadIsNotDecoded() : void{
+		$key = self::loadKey();
+		$publicKeyDer = JwtUtils::emitDerPublicKey($key);
+		[$header, , $signature] = JwtUtils::split(JwtUtils::create(["alg" => "ES384", "x5u" => base64_encode($publicKeyDer)], [], $key));
+
+		$this->expectException(VerifyLoginException::class);
+		$this->expectExceptionMessage("Invalid JWT signature");
+		AuthJwtHelper::validateSelfSignedToken($header . "." . JwtUtils::b64UrlEncode("not json") . "." . $signature, $publicKeyDer);
 	}
 
 	public function testRejectsZeroSignature() : void{

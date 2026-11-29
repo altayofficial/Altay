@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "86749e1a5edf762873608e9b77dba84e",
+    "content-hash": "e50bd44f03b1145bf6fbf5a477a2ea30",
     "packages": [
         {
             "name": "adhocore/json-comment",
@@ -447,16 +447,16 @@
         },
         {
             "name": "altayofficial/network",
-            "version": "1.6.5",
+            "version": "1.6.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/Network.git",
-                "reference": "e81c37ad2b05cafeb4438066cfa08f3e5dd3436a"
+                "reference": "434af4f05b785ea49077d5fd6bc14fa49ffac520"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/Network/zipball/e81c37ad2b05cafeb4438066cfa08f3e5dd3436a",
-                "reference": "e81c37ad2b05cafeb4438066cfa08f3e5dd3436a",
+                "url": "https://api.github.com/repos/altayofficial/Network/zipball/434af4f05b785ea49077d5fd6bc14fa49ffac520",
+                "reference": "434af4f05b785ea49077d5fd6bc14fa49ffac520",
                 "shasum": ""
             },
             "require": {
@@ -492,10 +492,10 @@
             "description": "Central network library for Altay family written in PHP",
             "support": {
                 "issues": "https://github.com/altayofficial/Network/issues",
-                "source": "https://github.com/altayofficial/Network/tree/1.6.5"
+                "source": "https://github.com/altayofficial/Network/tree/1.6.6"
             },
-            "time": "2026-11-22T14:17:11+00:00",
-            "published-time": "2026-11-22T14:17:17+00:00"
+            "time": "2026-11-29T16:20:33+00:00",
+            "published-time": "2026-11-29T16:20:38+00:00"
         },
         {
             "name": "altayofficial/snooze",
@@ -2317,7 +2317,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-04-01T09:25:14+00:00"
+            "time": "2026-04-01T09:25:14+00:00",
+            "published-time": "2026-04-01T09:25:26+00:00"
         },
         {
             "name": "phpstan/phpstan-phpunit",

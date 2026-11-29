@@ -646,7 +646,7 @@ class InGamePacketHandler extends PacketHandler{
 		$this->player->selectHotbarSlot($data->getHotbarSlot());
 
 		$target = $this->player->getWorld()->getEntity($data->getActorRuntimeId());
-		if($target === null || $target->isFlaggedForDespawn() || !$target->isAlive()){
+		if($target === null || $target->isFlaggedForDespawn()){
 			if($data->getActorRuntimeId() !== $this->player->getId()){
 				if($data->getActionType() === UseItemOnEntityTransactionData::ACTION_ATTACK){
 					$this->player->missSwing();
@@ -655,6 +655,9 @@ class InGamePacketHandler extends PacketHandler{
 				return false;
 			}
 			$target = $this->player;
+		}elseif($target !== $this->player && !$target->isAlive()){
+			//still around for its death animation, so this isn't a miss, but nothing should touch it either
+			return true;
 		}
 
 		switch($data->getActionType()){

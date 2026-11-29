@@ -113,6 +113,7 @@ use pocketmine\world\format\Chunk;
 use pocketmine\world\sound\AnvilBreakSound;
 use pocketmine\world\sound\AnvilUseSound;
 use function array_push;
+use function array_unique;
 use function count;
 use function fmod;
 use function get_debug_type;
@@ -345,6 +346,13 @@ class InGamePacketHandler extends PacketHandler{
 		if(count($packet->requestChangedSlots) > 10){
 			throw new PacketHandlingException("Too many slot sync requests in inventory transaction");
 		}
+		foreach($packet->requestChangedSlots as $containerInfo){
+			//a slot index is one byte, so a longer list can only name the same slots again, and each
+			//one named is a slot sent back
+			if(count($containerInfo->getChangedSlotIndexes()) > 256){
+				throw new PacketHandlingException("Too many slots in a slot sync request of an inventory transaction");
+			}
+		}
 
 		$this->inventoryManager->setCurrentItemStackRequestId($packet->requestId);
 		$this->inventoryManager->addRawPredictedSlotChanges($trData->getActions());
@@ -383,7 +391,7 @@ class InGamePacketHandler extends PacketHandler{
 		//rejects the transaction. The most common example of this is equipping armor by right-click, which doesn't send
 		//a legacy prediction action for the destination armor slot.
 		foreach($packet->requestChangedSlots as $containerInfo){
-			foreach($containerInfo->getChangedSlotIndexes() as $netSlot){
+			foreach(array_unique($containerInfo->getChangedSlotIndexes()) as $netSlot){
 				[$windowId, $slot] = ItemStackContainerIdTranslator::translate($containerInfo->getContainerId(), $this->inventoryManager->getCurrentWindowId(), $netSlot);
 				$inventoryAndSlot = $this->inventoryManager->locateWindowAndSlot($windowId, $slot);
 				if($inventoryAndSlot !== null){ //trigger the normal slot sync logic

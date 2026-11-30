@@ -88,7 +88,6 @@ use function strlen;
  * @phpstan-type ContainerOpenClosure \Closure(int $id, Inventory $inventory) : (list<ClientboundPacket>|null)
  */
 class InventoryManager{
-	/** Longest extra data of a predicted item that is kept; a longer one is not worth reading to save one slot sync */
 	private const MAX_PREDICTED_EXTRA_DATA_LENGTH = 65536;
 
 	/**
@@ -306,10 +305,6 @@ class InventoryManager{
 			[$inventory, $slot] = $info;
 			$predicted = $action->newItem->getItemStack();
 
-			//The extra data of a predicted item stays as the bytes the client sent until the slot changes, which
-			//may be much later and from the world tick, where nothing catches what reading it throws. So it is
-			//read once here. A prediction too large to be worth that is dropped: the slot is then simply sent
-			//back when it changes
 			if(strlen($predicted->getRawExtraData()) > self::MAX_PREDICTED_EXTRA_DATA_LENGTH){
 				continue;
 			}
@@ -511,7 +506,6 @@ class InventoryManager{
 			$leftExtraData = $typeConverter->deserializeItemStackExtraData($left->getRawExtraData(), $left->getId());
 			$rightExtraData = $typeConverter->deserializeItemStackExtraData($right->getRawExtraData(), $right->getId());
 		}catch(PacketDecodeException | DataDecodeException){
-			//one side may be what a client predicted: what cannot be read is not equal to anything
 			return false;
 		}
 

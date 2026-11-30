@@ -152,6 +152,7 @@ class InGamePacketHandler extends PacketHandler{
 	//prevent rejected edits while still mitigating book-bomb attacks
 	private const PAGE_LENGTH_SOFT_LIMIT_CHARS = 512;
 	private const MAX_BOOK_PAGES = 50;
+	private const MAX_EMOTE_ID_LENGTH = 64;
 
 	private const RIGHT_CLICK_ITEM_USE_DEDUP_TICKS = 2;
 
@@ -1274,6 +1275,9 @@ class InGamePacketHandler extends PacketHandler{
 	}
 
 	public function handleEmote(EmotePacket $packet) : bool{
+		if(strlen($packet->getEmoteId()) > self::MAX_EMOTE_ID_LENGTH){
+			throw new PacketHandlingException("Emote ID too long (" . strlen($packet->getEmoteId()) . " bytes, max " . self::MAX_EMOTE_ID_LENGTH . " bytes)");
+		}
 		$this->player->emote($packet->getEmoteId());
 		return true;
 	}

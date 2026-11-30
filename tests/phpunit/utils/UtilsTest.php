@@ -33,6 +33,7 @@ use pocketmine\utils\fixtures\TestSubclassOfInstantiableClass;
 use pocketmine\utils\fixtures\TestTrait;
 use function define;
 use function defined;
+use function str_repeat;
 
 class UtilsTest extends TestCase{
 
@@ -101,6 +102,15 @@ class UtilsTest extends TestCase{
 	public function testNamespacedNiceClosureName() : void{
 		//be careful with this test. The closure has to be declared on the same line as the assertion.
 		self::assertSame('closure@' . Filesystem::cleanPath(__FILE__) . '#L' . __LINE__, Utils::getNiceClosureName(function() : void{}));
+	}
+
+	public function testPrintableTraceShortensStringArguments() : void{
+		$trace = [["function" => "handle", "args" => ["ab\x00" . str_repeat("\xff", 200), "short\n"]]];
+
+		self::assertSame(
+			['#0 (): handle(string[203] ab.' . str_repeat(".", 77) . ', string[6] short.)'],
+			Utils::printableTrace($trace)
+		);
 	}
 
 	/**

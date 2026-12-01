@@ -2712,7 +2712,7 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	}
 
 	public function attack(EntityDamageEvent $source) : void{
-		if(!$this->isAlive() || !$this->isConnected()){
+		if(!$this->isAlive() || $this->isFlaggedForDespawn()){
 			//a player who just left stays in the world until the end of the tick, but has already been saved
 			return;
 		}

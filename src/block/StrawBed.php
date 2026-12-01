@@ -26,7 +26,6 @@ declare(strict_types=1);
 namespace pocketmine\block;
 
 use pocketmine\entity\Entity;
-use pocketmine\event\block\BlockBreakEvent;
 use pocketmine\player\Player;
 
 class StrawBed extends BedBase{
@@ -37,12 +36,6 @@ class StrawBed extends BedBase{
 
 	public function onSleepEnd(Player $player) : void{
 		//a straw bed is single use so it falls apart once someone has been in it
-		$ev = new BlockBreakEvent($player, $this, $player->getInventory()->getItemInHand());
-		$ev->call();
-		if($ev->isCancelled()){
-			return;
-		}
-
 		$world = $this->position->getWorld();
 		if(($other = $this->getOtherHalf()) !== null){
 			$world->setBlock($other->position, VanillaBlocks::AIR());

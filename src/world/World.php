@@ -1817,6 +1817,9 @@ class World implements ChunkManager{
 			}elseif(!isset($this->staleLightChunks[$chunkHash]) && ($lightCache->has($chunkX, $chunkZ) || $chunk->isLightPopulated() !== true)){
 				return;
 			}
+			//block changes only queue light work and it runs at the end of the tick, which may be after this. storing
+			//now would keep the old light and clear the stale flag, so nothing would ever correct it
+			$this->executeQueuedLightUpdates();
 			$lightCache->store($chunkX, $chunkZ, $chunk, $this->storedTerrain[$chunkHash]);
 			unset($this->staleLightChunks[$chunkHash], $this->droppedLightChunks[$chunkHash]);
 		}finally{

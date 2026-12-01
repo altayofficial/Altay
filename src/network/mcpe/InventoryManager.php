@@ -441,7 +441,6 @@ class InventoryManager{
 	}
 
 	public function onCurrentWindowRemove() : void{
-		//whatever was waiting to open has been closed or replaced before the client let us open it
 		$this->pendingOpenWindowCallback = null;
 		if(isset($this->networkIdToInventoryMap[$this->lastInventoryNetworkId])){
 			$this->remove($this->lastInventoryNetworkId);

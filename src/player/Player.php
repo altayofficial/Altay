@@ -2144,7 +2144,6 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 			$maxY = (int) $pos->y + 1;
 			foreach($world->getBlockAt((int) $pos->x, (int) $pos->y, (int) $pos->z)->getCollisionBoxes() as $box){
 				if($box->maxY > $maxY){
-					//fences and the like are taller than they look to stop things jumping over them
 					$box = clone $box;
 					$box->maxY = $maxY;
 				}

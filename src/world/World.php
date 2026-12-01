@@ -2978,6 +2978,14 @@ class World implements ChunkManager{
 	}
 
 	public function setChunk(int $chunkX, int $chunkZ, Chunk $chunk) : void{
+		$this->setChunkInternal($chunkX, $chunkZ, $chunk, false);
+	}
+
+	/**
+	 * @param bool $keepSerializedTerrain only for chunks fresh out of a PopulationTask. Anyone else may have edited the
+	 *                                    sub chunks directly, which the cached serialization can't see
+	 */
+	private function setChunkInternal(int $chunkX, int $chunkZ, Chunk $chunk, bool $keepSerializedTerrain) : void{
 		foreach($chunk->getSubChunks() as $subChunk){
 			foreach($subChunk->getBlockLayers() as $blockLayer){
 				foreach($blockLayer->getPalette() as $blockStateId){
@@ -3028,10 +3036,12 @@ class World implements ChunkManager{
 		unset($this->blockCache[$chunkHash]);
 		unset($this->blockCollisionBoxCache[$chunkHash]);
 		unset($this->changedBlocks[$chunkHash]);
-		//this is only about saving, the terrain is the same as it was a moment ago
 		$serializedTerrain = $chunk->getSerializedTerrain();
 		$chunk->setTerrainDirty();
-		$chunk->setSerializedTerrain($serializedTerrain);
+		if($keepSerializedTerrain){
+			//this is only about saving, the worker just handed us exactly this terrain
+			$chunk->setSerializedTerrain($serializedTerrain);
+		}
 		$this->markTickingChunkForRecheck($chunkX, $chunkZ); //this replacement chunk may not meet the conditions for ticking
 		$this->deriveLegacyBlockStatesAround($chunkX, $chunkZ);
 
@@ -4031,14 +4041,14 @@ class World implements ChunkManager{
 		}else{
 			if($dirtyChunks === 0){
 				$oldChunk = $this->loadChunk($x, $z);
-				$this->setChunk($x, $z, $chunk);
+				$this->setChunkInternal($x, $z, $chunk, true);
 
 				foreach($adjacentChunks as $relativeChunkHash => $adjacentChunk){
 					World::getXZ($relativeChunkHash, $relativeX, $relativeZ);
 					if($relativeX < -1 || $relativeX > 1 || $relativeZ < -1 || $relativeZ > 1){
 						throw new AssumptionFailedError("Adjacent chunks should be in range -1 ... +1 coordinates");
 					}
-					$this->setChunk($x + $relativeX, $z + $relativeZ, $adjacentChunk);
+					$this->setChunkInternal($x + $relativeX, $z + $relativeZ, $adjacentChunk, true);
 				}
 
 				if(($oldChunk === null || !$oldChunk->isPopulated()) && $chunk->isPopulated()){

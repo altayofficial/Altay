@@ -356,6 +356,8 @@ class Chunk{
 			return clone $subChunk;
 		}, $this->subChunks->toArray()));
 		$this->heightMap = clone $this->heightMap;
+		//copies get edited through their sub chunks all the time, which we can't see
+		$this->serializedTerrain = null;
 	}
 
 	/**

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1b4d54b58fc141c074c89054b2ba2c18",
+    "content-hash": "8d814ed13d4fd1b936ff62d8c59c8340",
     "packages": [
         {
             "name": "adhocore/json-comment",
@@ -230,16 +230,16 @@
         },
         {
             "name": "altayofficial/dtls",
-            "version": "1.0.2",
+            "version": "1.0.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/dtls.git",
-                "reference": "0c405b1311619449778dd937bb4f2c9d706ce1ba"
+                "reference": "6fb1f45035732b39e70a8380aa3ddd0880fd07e7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/dtls/zipball/0c405b1311619449778dd937bb4f2c9d706ce1ba",
-                "reference": "0c405b1311619449778dd937bb4f2c9d706ce1ba",
+                "url": "https://api.github.com/repos/altayofficial/dtls/zipball/6fb1f45035732b39e70a8380aa3ddd0880fd07e7",
+                "reference": "6fb1f45035732b39e70a8380aa3ddd0880fd07e7",
                 "shasum": ""
             },
             "require": {
@@ -264,10 +264,10 @@
             "description": "Pure PHP DTLS 1.2 - no FFI, no native libraries",
             "support": {
                 "issues": "https://github.com/altayofficial/dtls/issues",
-                "source": "https://github.com/altayofficial/dtls/tree/1.0.2"
+                "source": "https://github.com/altayofficial/dtls/tree/1.0.3"
             },
-            "time": "2026-09-25T14:13:05+00:00",
-            "published-time": "2026-09-25T14:27:59+00:00"
+            "time": "2026-11-29T14:45:09+00:00",
+            "published-time": "2026-12-01T14:01:15+00:00"
         },
         {
             "name": "altayofficial/errorhandler",
@@ -543,20 +543,20 @@
         },
         {
             "name": "altayofficial/webrtc",
-            "version": "1.9.5",
+            "version": "1.9.7",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/webrtc.git",
-                "reference": "27501adae308a214a70167e4b96fe840531332db"
+                "reference": "89ad0ca6428ef95906f77ae83bd827d072d9cd87"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/webrtc/zipball/27501adae308a214a70167e4b96fe840531332db",
-                "reference": "27501adae308a214a70167e4b96fe840531332db",
+                "url": "https://api.github.com/repos/altayofficial/webrtc/zipball/89ad0ca6428ef95906f77ae83bd827d072d9cd87",
+                "reference": "89ad0ca6428ef95906f77ae83bd827d072d9cd87",
                 "shasum": ""
             },
             "require": {
-                "altayofficial/dtls": "^1.0",
+                "altayofficial/dtls": "^1.0.3",
                 "evenement/evenement": "^3.0",
                 "ext-gmp": "*",
                 "php": "^8.1",
@@ -615,10 +615,10 @@
             "description": "A WebRTC library designed special for Altay family",
             "support": {
                 "issues": "https://github.com/altayofficial/webrtc/issues",
-                "source": "https://github.com/altayofficial/webrtc/tree/1.9.5"
+                "source": "https://github.com/altayofficial/webrtc/tree/1.9.7"
             },
-            "time": "2026-11-22T14:16:59+00:00",
-            "published-time": "2026-11-22T14:22:46+00:00"
+            "time": "2026-12-01T14:04:44+00:00",
+            "published-time": "2026-12-01T14:10:27+00:00"
         },
         {
             "name": "altayofficial/worldupgraderschemas",

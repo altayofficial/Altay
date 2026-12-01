@@ -156,6 +156,7 @@ use function count;
 use function explode;
 use function floor;
 use function get_class;
+use function is_finite;
 use function max;
 use function mb_strlen;
 use function microtime;
@@ -2130,7 +2131,7 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	 */
 	private function canSeeEntity(Entity $entity, Vector3 $clickPos) : bool{
 		$bb = $entity->getBoundingBox();
-		$target = $bb->expandedCopy(0.1, 0.1, 0.1)->isVectorInside($clickPos) ?
+		$target = is_finite($clickPos->x) && is_finite($clickPos->y) && is_finite($clickPos->z) && $bb->expandedCopy(0.1, 0.1, 0.1)->isVectorInside($clickPos) ?
 			$clickPos :
 			new Vector3(($bb->minX + $bb->maxX) / 2, ($bb->minY + $bb->maxY) / 2, ($bb->minZ + $bb->maxZ) / 2);
 

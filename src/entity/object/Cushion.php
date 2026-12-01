@@ -37,6 +37,7 @@ use pocketmine\item\Item;
 use pocketmine\item\VanillaItems;
 use pocketmine\math\Facing;
 use pocketmine\math\Vector3;
+use pocketmine\math\VoxelRayTrace;
 use pocketmine\nbt\tag\CompoundTag;
 use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataCollection;
 use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataFlags;
@@ -114,7 +115,7 @@ class Cushion extends Living{
 	}
 
 	public function onInteract(Player $player, Vector3 $clickPos) : bool{
-		if($this->getPassengers() !== []){
+		if($this->getPassengers() !== [] || !$this->isVisibleTo($player)){
 			return false;
 		}
 
@@ -125,6 +126,24 @@ class Cushion extends Living{
 		}
 
 		return $this->addPassenger($player);
+	}
+
+	private function isVisibleTo(Player $player) : bool{
+		//the client won't offer a seat it can't see, but nothing stops it asking for one behind a wall
+		$start = $player->getEyePos();
+		$end = $this->location->add(0, $this->size->getHeight() / 2, 0);
+		if($start->equals($end)){
+			return true;
+		}
+
+		$world = $this->getWorld();
+		foreach(VoxelRayTrace::betweenPoints($start, $end) as $pos){
+			if($world->getBlockAt((int) $pos->x, (int) $pos->y, (int) $pos->z)->calculateIntercept($start, $end) !== null){
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	protected function entityBaseTick(int $tickDiff = 1) : bool{

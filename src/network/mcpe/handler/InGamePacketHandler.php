@@ -25,14 +25,10 @@ declare(strict_types=1);
 
 namespace pocketmine\network\mcpe\handler;
 
-use pocketmine\block\Anvil;
 use pocketmine\block\BaseSign;
-use pocketmine\block\inventory\window\AnvilInventoryWindow;
 use pocketmine\block\Lectern;
 use pocketmine\block\tile\Sign;
-use pocketmine\block\utils\BlockEventHelper;
 use pocketmine\block\utils\SignText;
-use pocketmine\block\VanillaBlocks;
 use pocketmine\entity\Attribute;
 use pocketmine\entity\InvalidSkinException;
 use pocketmine\entity\Living;
@@ -118,8 +114,6 @@ use pocketmine\utils\Limits;
 use pocketmine\utils\TextFormat;
 use pocketmine\utils\Utils;
 use pocketmine\world\format\Chunk;
-use pocketmine\world\sound\AnvilBreakSound;
-use pocketmine\world\sound\AnvilUseSound;
 use function array_push;
 use function count;
 use function fmod;
@@ -139,6 +133,7 @@ use const JSON_THROW_ON_ERROR;
 /**
  * This handler handles packets related to general gameplay.
  */
+#[SilentDiscard(AnvilDamagePacket::class, comment: "Anvil damage is rolled server side when a repair goes through")]
 #[SilentDiscard(ActorEventPacket::class, comment: "Not needed")]
 #[SilentDiscard(LevelSoundEventPacket::class, comment: "Sounds are always handled server side")]
 #[SilentDiscard(MobArmorEquipmentPacket::class, comment: "Not needed")]
@@ -1031,42 +1026,6 @@ class InGamePacketHandler extends PacketHandler{
 		}
 
 		return false;
-	}
-
-	public function handleAnvilDamage(AnvilDamagePacket $packet) : bool{
-		//the client only tells us that it used an anvil - it can't be trusted to tell us which one, so we only accept
-		//this for the anvil the player currently has open
-		$window = $this->player->getCurrentWindow();
-		if(!($window instanceof AnvilInventoryWindow)){
-			return false;
-		}
-
-		$pos = $window->getHolder();
-		$blockPosition = $packet->getBlockPosition();
-		if($pos->getFloorX() !== $blockPosition->getX() || $pos->getFloorY() !== $blockPosition->getY() || $pos->getFloorZ() !== $blockPosition->getZ()){
-			return false;
-		}
-
-		$world = $pos->getWorld();
-		$block = $world->getBlock($pos);
-		if(!($block instanceof Anvil)){
-			return false;
-		}
-
-		if(Utils::getRandomFloat() >= 0.12){
-			return true;
-		}
-
-		if($block->getDamage() >= Anvil::VERY_DAMAGED){
-			if(BlockEventHelper::die($block, VanillaBlocks::AIR())){
-				$world->addSound($pos, new AnvilBreakSound());
-			}
-		}else{
-			$world->setBlock($pos, $block->setDamage($block->getDamage() + 1));
-			$world->addSound($pos, new AnvilUseSound());
-		}
-
-		return true;
 	}
 
 	public function handleSetPlayerGameType(SetPlayerGameTypePacket $packet) : bool{

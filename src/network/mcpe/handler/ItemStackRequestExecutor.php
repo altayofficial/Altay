@@ -354,7 +354,7 @@ class ItemStackRequestExecutor{
 			throw new ItemStackRequestProcessException("The items in the anvil cannot be combined");
 		}
 
-		$this->specialTransaction = new AnvilTransaction($this->player, $result);
+		$this->specialTransaction = new AnvilTransaction($this->player, $result, $window->getHolder());
 
 		$output = $result->getOutput();
 		$this->craftingResults = [$output];

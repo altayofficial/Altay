@@ -25,10 +25,17 @@ declare(strict_types=1);
 
 namespace pocketmine\inventory\transaction;
 
+use pocketmine\block\Anvil;
+use pocketmine\block\utils\BlockEventHelper;
+use pocketmine\block\VanillaBlocks;
 use pocketmine\crafting\AnvilCraftResult;
 use pocketmine\event\player\PlayerUseAnvilEvent;
 use pocketmine\item\Item;
 use pocketmine\player\Player;
+use pocketmine\utils\Utils;
+use pocketmine\world\Position;
+use pocketmine\world\sound\AnvilBreakSound;
+use pocketmine\world\sound\AnvilUseSound;
 use function count;
 use function min;
 
@@ -36,10 +43,12 @@ use function min;
  * Handles repairing, combining and renaming items in an anvil.
  */
 class AnvilTransaction extends InventoryTransaction{
+	private const DAMAGE_CHANCE = 0.12;
 
 	public function __construct(
 		Player $source,
-		private readonly AnvilCraftResult $result
+		private readonly AnvilCraftResult $result,
+		private readonly Position $anvilPosition
 	){
 		parent::__construct($source);
 	}
@@ -119,6 +128,30 @@ class AnvilTransaction extends InventoryTransaction{
 
 		if($this->source->hasFiniteResources()){
 			$this->source->getXpManager()->subtractXpLevels($this->result->getXpCost());
+			$this->damageAnvil();
+		}
+	}
+
+	/**
+	 * Rolls the vanilla 12% chance for the anvil to get one step more damaged, breaking it if it was already very damaged.
+	 * The client sends AnvilDamagePacket for this, but it'll claim it whenever it likes, so it's decided here instead.
+	 */
+	private function damageAnvil() : void{
+		if(Utils::getRandomFloat() >= self::DAMAGE_CHANCE){
+			return;
+		}
+		$world = $this->anvilPosition->getWorld();
+		$block = $world->getBlock($this->anvilPosition);
+		if(!$block instanceof Anvil){
+			return;
+		}
+		if($block->getDamage() >= Anvil::VERY_DAMAGED){
+			if(BlockEventHelper::die($block, VanillaBlocks::AIR())){
+				$world->addSound($this->anvilPosition, new AnvilBreakSound());
+			}
+		}else{
+			$world->setBlock($this->anvilPosition, $block->setDamage($block->getDamage() + 1));
+			$world->addSound($this->anvilPosition, new AnvilUseSound());
 		}
 	}
 

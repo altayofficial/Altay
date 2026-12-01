@@ -110,6 +110,7 @@ use pocketmine\lang\KnownTranslationFactory;
 use pocketmine\lang\Language;
 use pocketmine\lang\Translatable;
 use pocketmine\math\Vector3;
+use pocketmine\math\VoxelRayTrace;
 use pocketmine\nbt\tag\CompoundTag;
 use pocketmine\nbt\tag\IntTag;
 use pocketmine\network\mcpe\NetworkSession;
@@ -2125,6 +2126,31 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	}
 
 	/**
+	 * Returns whether there are no blocks between the player's eyes and the part of the entity it clicked on.
+	 */
+	private function canSeeEntity(Entity $entity, Vector3 $clickPos) : bool{
+		$bb = $entity->getBoundingBox();
+		//the client tells us where it clicked, but nothing says that has to be anywhere near the entity
+		$target = $bb->expandedCopy(0.1, 0.1, 0.1)->isVectorInside($clickPos) ?
+			$clickPos :
+			new Vector3(($bb->minX + $bb->maxX) / 2, ($bb->minY + $bb->maxY) / 2, ($bb->minZ + $bb->maxZ) / 2);
+
+		$start = $this->getEyePos();
+		if($start->equals($target)){
+			return true;
+		}
+
+		$world = $this->getWorld();
+		foreach(VoxelRayTrace::betweenPoints($start, $target) as $pos){
+			if($world->getBlockAt((int) $pos->x, (int) $pos->y, (int) $pos->z)->calculateIntercept($start, $target) !== null){
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
 	 * Interacts with the given entity using the currently-held item.
 	 */
 	public function interactEntity(Entity $entity, Vector3 $clickPos) : bool{
@@ -2132,6 +2158,9 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 
 		if(!$this->canInteract($entity->getLocation(), self::MAX_REACH_DISTANCE_ENTITY_INTERACTION)){
 			$this->logger->debug("Cancelled interaction with entity " . $entity->getId() . " due to not currently being interactable");
+			$ev->cancel();
+		}elseif(!$this->canSeeEntity($entity, $clickPos)){
+			$this->logger->debug("Cancelled interaction with entity " . $entity->getId() . " due to blocks being in the way");
 			$ev->cancel();
 		}
 

@@ -2130,7 +2130,6 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	 */
 	private function canSeeEntity(Entity $entity, Vector3 $clickPos) : bool{
 		$bb = $entity->getBoundingBox();
-		//the client tells us where it clicked, but nothing says that has to be anywhere near the entity
 		$target = $bb->expandedCopy(0.1, 0.1, 0.1)->isVectorInside($clickPos) ?
 			$clickPos :
 			new Vector3(($bb->minX + $bb->maxX) / 2, ($bb->minY + $bb->maxY) / 2, ($bb->minZ + $bb->maxZ) / 2);

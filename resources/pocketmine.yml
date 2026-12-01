@@ -93,7 +93,7 @@ network:
     #these are what stops one peer from spending the server's time. Raise the per-address figure
     #above the player count when everyone arrives through one address, such as behind a proxy.
     max-pending-negotiations: 64
-    max-negotiations-per-address: 32
+    max-negotiations-per-address: 8
     #Seconds a player has from sending their offer until the connection is up. Players relayed over
     #TURN or on slow mobile links need longer than players on the local network.
     handshake-timeout: 30

@@ -45,24 +45,41 @@ class EnderChestInventory extends DelegateInventory implements BlockInventory{
 		onClose as animatedBlockInventoryTrait_onClose;
 	}
 
+	/**
+	 * The tile this window counts as a viewer of. It is the one found when the window was made and no other: the
+	 * block may be broken and placed again, or its chunk unloaded and loaded again, while the window is open, and
+	 * the tile then found at the same position has never counted this viewer.
+	 *
+	 * @phpstan-var \WeakReference<EnderChest>|null
+	 */
+	private ?\WeakReference $viewedTile;
+
 	public function __construct(
 		Position $holder,
-		private PlayerEnderInventory $inventory
+		private PlayerEnderInventory $inventory,
+		?EnderChest $viewedTile = null
 	){
 		parent::__construct($inventory);
 		$this->holder = $holder;
+		if($viewedTile === null && $holder->isValid()){
+			$tile = $holder->getWorld()->getTile($holder);
+			$viewedTile = $tile instanceof EnderChest ? $tile : null;
+		}
+		$this->viewedTile = $viewedTile !== null ? \WeakReference::create($viewedTile) : null;
 	}
 
 	public function getEnderInventory() : PlayerEnderInventory{
 		return $this->inventory;
 	}
 
+	private function getViewedTile() : ?EnderChest{
+		$tile = $this->viewedTile?->get();
+		//a closed tile belongs to a block which is not there anymore
+		return $tile !== null && !$tile->isClosed() ? $tile : null;
+	}
+
 	public function getViewerCount() : int{
-		$enderChest = $this->getHolder()->getWorld()->getTile($this->getHolder());
-		if(!$enderChest instanceof EnderChest){
-			return 0;
-		}
-		return $enderChest->getViewerCount();
+		return $this->getViewedTile()?->getViewerCount() ?? 0;
 	}
 
 	protected function getOpenSound() : Sound{
@@ -82,8 +99,9 @@ class EnderChestInventory extends DelegateInventory implements BlockInventory{
 
 	public function onClose(Player $who) : void{
 		$this->animatedBlockInventoryTrait_onClose($who);
-		$enderChest = $this->getHolder()->getWorld()->getTile($this->getHolder());
-		if($enderChest instanceof EnderChest){
+		$enderChest = $this->getViewedTile();
+		//the count is only zero here if this window was made without raising it, and closing must never throw
+		if($enderChest !== null && $enderChest->getViewerCount() > 0){
 			$enderChest->setViewerCount($enderChest->getViewerCount() - 1);
 		}
 	}

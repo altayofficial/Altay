@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "9ae36b7fb6a3849801d6502597401a12",
+    "content-hash": "8d814ed13d4fd1b936ff62d8c59c8340",
     "packages": [
         {
             "name": "adhocore/json-comment",
@@ -93,16 +93,16 @@
         },
         {
             "name": "altayofficial/bedrock-protocol",
-            "version": "61.1.2+bedrock-1.26.60",
+            "version": "61.2.1+bedrock-1.26.60",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/BedrockProtocol.git",
-                "reference": "ea77aff2a14d0ce51e879d6a087a0ee01f97c4a9"
+                "reference": "3d7d76414dce2fee5eb3b04cb84a162b8d6e423e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/BedrockProtocol/zipball/ea77aff2a14d0ce51e879d6a087a0ee01f97c4a9",
-                "reference": "ea77aff2a14d0ce51e879d6a087a0ee01f97c4a9",
+                "url": "https://api.github.com/repos/altayofficial/BedrockProtocol/zipball/3d7d76414dce2fee5eb3b04cb84a162b8d6e423e",
+                "reference": "3d7d76414dce2fee5eb3b04cb84a162b8d6e423e",
                 "shasum": ""
             },
             "require": {
@@ -135,10 +135,10 @@
             "description": "An implementation of the Minecraft: Bedrock Edition protocol in PHP",
             "support": {
                 "issues": "https://github.com/altayofficial/BedrockProtocol/issues",
-                "source": "https://github.com/altayofficial/BedrockProtocol/tree/61.1.2+bedrock-1.26.60"
+                "source": "https://github.com/altayofficial/BedrockProtocol/tree/61.2.1+bedrock-1.26.60"
             },
-            "time": "2026-11-19T10:46:14+00:00",
-            "published-time": "2026-11-19T10:46:20+00:00"
+            "time": "2026-12-01T13:44:49+00:00",
+            "published-time": "2026-12-01T13:44:55+00:00"
         },
         {
             "name": "altayofficial/binaryutils",
@@ -230,16 +230,16 @@
         },
         {
             "name": "altayofficial/dtls",
-            "version": "1.0.2",
+            "version": "1.0.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/dtls.git",
-                "reference": "0c405b1311619449778dd937bb4f2c9d706ce1ba"
+                "reference": "6fb1f45035732b39e70a8380aa3ddd0880fd07e7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/dtls/zipball/0c405b1311619449778dd937bb4f2c9d706ce1ba",
-                "reference": "0c405b1311619449778dd937bb4f2c9d706ce1ba",
+                "url": "https://api.github.com/repos/altayofficial/dtls/zipball/6fb1f45035732b39e70a8380aa3ddd0880fd07e7",
+                "reference": "6fb1f45035732b39e70a8380aa3ddd0880fd07e7",
                 "shasum": ""
             },
             "require": {
@@ -264,10 +264,10 @@
             "description": "Pure PHP DTLS 1.2 - no FFI, no native libraries",
             "support": {
                 "issues": "https://github.com/altayofficial/dtls/issues",
-                "source": "https://github.com/altayofficial/dtls/tree/1.0.2"
+                "source": "https://github.com/altayofficial/dtls/tree/1.0.3"
             },
-            "time": "2026-09-25T14:13:05+00:00",
-            "published-time": "2026-09-25T14:27:59+00:00"
+            "time": "2026-11-29T14:45:09+00:00",
+            "published-time": "2026-12-01T14:01:15+00:00"
         },
         {
             "name": "altayofficial/errorhandler",
@@ -447,16 +447,16 @@
         },
         {
             "name": "altayofficial/network",
-            "version": "1.6.3",
+            "version": "1.6.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/Network.git",
-                "reference": "1a34de5bc517d921cdc8538cb1bb31c347cbe65a"
+                "reference": "434af4f05b785ea49077d5fd6bc14fa49ffac520"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/Network/zipball/1a34de5bc517d921cdc8538cb1bb31c347cbe65a",
-                "reference": "1a34de5bc517d921cdc8538cb1bb31c347cbe65a",
+                "url": "https://api.github.com/repos/altayofficial/Network/zipball/434af4f05b785ea49077d5fd6bc14fa49ffac520",
+                "reference": "434af4f05b785ea49077d5fd6bc14fa49ffac520",
                 "shasum": ""
             },
             "require": {
@@ -470,7 +470,7 @@
                 "react/event-loop": "^1.5"
             },
             "require-dev": {
-                "altayofficial/webrtc": "^1.9.3",
+                "altayofficial/webrtc": "^1.9.5",
                 "phpstan/phpstan": "^2.0",
                 "phpunit/phpunit": "^10.5",
                 "react/http": "^1.11"
@@ -492,10 +492,10 @@
             "description": "Central network library for Altay family written in PHP",
             "support": {
                 "issues": "https://github.com/altayofficial/Network/issues",
-                "source": "https://github.com/altayofficial/Network/tree/1.6.3"
+                "source": "https://github.com/altayofficial/Network/tree/1.6.6"
             },
-            "time": "2026-11-19T10:40:20+00:00",
-            "published-time": "2026-11-19T10:40:26+00:00"
+            "time": "2026-11-29T16:20:33+00:00",
+            "published-time": "2026-11-29T16:20:38+00:00"
         },
         {
             "name": "altayofficial/snooze",
@@ -543,20 +543,20 @@
         },
         {
             "name": "altayofficial/webrtc",
-            "version": "1.9.3",
+            "version": "1.9.7",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/webrtc.git",
-                "reference": "03a74cec6923ce97b906aaf83a61710fc93c66ea"
+                "reference": "89ad0ca6428ef95906f77ae83bd827d072d9cd87"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/webrtc/zipball/03a74cec6923ce97b906aaf83a61710fc93c66ea",
-                "reference": "03a74cec6923ce97b906aaf83a61710fc93c66ea",
+                "url": "https://api.github.com/repos/altayofficial/webrtc/zipball/89ad0ca6428ef95906f77ae83bd827d072d9cd87",
+                "reference": "89ad0ca6428ef95906f77ae83bd827d072d9cd87",
                 "shasum": ""
             },
             "require": {
-                "altayofficial/dtls": "^1.0",
+                "altayofficial/dtls": "^1.0.3",
                 "evenement/evenement": "^3.0",
                 "ext-gmp": "*",
                 "php": "^8.1",
@@ -615,10 +615,10 @@
             "description": "A WebRTC library designed special for Altay family",
             "support": {
                 "issues": "https://github.com/altayofficial/webrtc/issues",
-                "source": "https://github.com/altayofficial/webrtc/tree/1.9.3"
+                "source": "https://github.com/altayofficial/webrtc/tree/1.9.7"
             },
-            "time": "2026-11-15T21:40:08+00:00",
-            "published-time": "2026-11-15T22:08:38+00:00"
+            "time": "2026-12-01T14:04:44+00:00",
+            "published-time": "2026-12-01T14:10:27+00:00"
         },
         {
             "name": "altayofficial/worldupgraderschemas",
@@ -752,7 +752,8 @@
                 "issues": "https://github.com/igorw/evenement/issues",
                 "source": "https://github.com/igorw/evenement/tree/v3.0.2"
             },
-            "time": "2023-08-08T05:53:35+00:00"
+            "time": "2023-08-08T05:53:35+00:00",
+            "published-time": "2023-08-08T08:34:49+00:00"
         },
         {
             "name": "fig/http-message-util",
@@ -1014,7 +1015,8 @@
             "support": {
                 "source": "https://github.com/php-fig/log/tree/3.0.2"
             },
-            "time": "2024-09-11T13:17:53+00:00"
+            "time": "2024-09-11T13:17:53+00:00",
+            "published-time": "2024-09-11T13:21:14+00:00"
         },
         {
             "name": "ramsey/collection",
@@ -1243,7 +1245,8 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2024-06-04T14:40:02+00:00"
+            "time": "2024-06-04T14:40:02+00:00",
+            "published-time": "2024-06-04T14:42:16+00:00"
         },
         {
             "name": "react/cache",
@@ -1315,7 +1318,8 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2022-11-30T15:59:55+00:00"
+            "time": "2022-11-30T15:59:55+00:00",
+            "published-time": "2022-11-30T16:03:35+00:00"
         },
         {
             "name": "react/datagram",
@@ -1396,7 +1400,8 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2024-09-06T11:22:35+00:00"
+            "time": "2024-09-06T11:22:35+00:00",
+            "published-time": "2024-09-06T11:49:15+00:00"
         },
         {
             "name": "react/dns",
@@ -1472,7 +1477,8 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2025-11-18T19:34:28+00:00"
+            "time": "2025-11-18T19:34:28+00:00",
+            "published-time": "2025-11-18T19:35:06+00:00"
         },
         {
             "name": "react/event-loop",
@@ -1544,7 +1550,8 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2025-11-17T20:46:25+00:00"
+            "time": "2025-11-17T20:46:25+00:00",
+            "published-time": "2025-11-17T20:47:32+00:00"
         },
         {
             "name": "react/http",
@@ -1708,7 +1715,8 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2025-08-19T18:57:03+00:00"
+            "time": "2025-08-19T18:57:03+00:00",
+            "published-time": "2025-08-19T19:13:36+00:00"
         },
         {
             "name": "react/socket",
@@ -1788,7 +1796,8 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2025-11-19T20:47:34+00:00"
+            "time": "2025-11-19T20:47:34+00:00",
+            "published-time": "2025-11-19T20:48:23+00:00"
         },
         {
             "name": "react/stream",
@@ -1866,7 +1875,8 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2024-06-11T12:45:25+00:00"
+            "time": "2024-06-11T12:45:25+00:00",
+            "published-time": "2024-06-11T12:48:34+00:00"
         },
         {
             "name": "symfony/filesystem",
@@ -2016,7 +2026,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-23T22:01:09+00:00"
+            "time": "2026-09-23T22:01:09+00:00",
+            "published-time": "2026-09-30T10:23:33+00:00"
         }
     ],
     "packages-dev": [
@@ -2306,7 +2317,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-04-01T09:25:14+00:00"
+            "time": "2026-04-01T09:25:14+00:00",
+            "published-time": "2026-04-01T09:25:26+00:00"
         },
         {
             "name": "phpstan/phpstan-phpunit",

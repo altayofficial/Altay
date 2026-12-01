@@ -25,14 +25,10 @@ declare(strict_types=1);
 
 namespace pocketmine\network\mcpe\handler;
 
-use pocketmine\block\Anvil;
 use pocketmine\block\BaseSign;
-use pocketmine\block\inventory\AnvilInventory;
 use pocketmine\block\Lectern;
 use pocketmine\block\tile\Sign;
-use pocketmine\block\utils\BlockEventHelper;
 use pocketmine\block\utils\SignText;
-use pocketmine\block\VanillaBlocks;
 use pocketmine\entity\Attribute;
 use pocketmine\entity\InvalidSkinException;
 use pocketmine\entity\Living;
@@ -110,8 +106,6 @@ use pocketmine\utils\Limits;
 use pocketmine\utils\TextFormat;
 use pocketmine\utils\Utils;
 use pocketmine\world\format\Chunk;
-use pocketmine\world\sound\AnvilBreakSound;
-use pocketmine\world\sound\AnvilUseSound;
 use function array_push;
 use function count;
 use function fmod;
@@ -132,6 +126,7 @@ use const JSON_THROW_ON_ERROR;
 /**
  * This handler handles packets related to general gameplay.
  */
+#[SilentDiscard(AnvilDamagePacket::class, comment: "Anvil repairs aren't implemented, so the client can't have used one")]
 #[SilentDiscard(ActorEventPacket::class, comment: "Not needed")]
 #[SilentDiscard(LevelSoundEventPacket::class, comment: "Sounds are always handled server side")]
 #[SilentDiscard(MobArmorEquipmentPacket::class, comment: "Not needed")]
@@ -151,6 +146,7 @@ class InGamePacketHandler extends PacketHandler{
 	//allowing input beyond 256 chars. Use a slightly higher bounded soft limit to
 	//prevent rejected edits while still mitigating book-bomb attacks
 	private const PAGE_LENGTH_SOFT_LIMIT_CHARS = 512;
+	private const MAX_BOOK_PAGES = 50;
 
 	private const RIGHT_CLICK_ITEM_USE_DEDUP_TICKS = 2;
 
@@ -1014,42 +1010,6 @@ class InGamePacketHandler extends PacketHandler{
 		return false;
 	}
 
-	public function handleAnvilDamage(AnvilDamagePacket $packet) : bool{
-		//the client only tells us that it used an anvil - it can't be trusted to tell us which one, so we only accept
-		//this for the anvil the player currently has open
-		$window = $this->player->getCurrentWindow();
-		if(!($window instanceof AnvilInventory)){
-			return false;
-		}
-
-		$pos = $window->getHolder();
-		$blockPosition = $packet->getBlockPosition();
-		if($pos->getFloorX() !== $blockPosition->getX() || $pos->getFloorY() !== $blockPosition->getY() || $pos->getFloorZ() !== $blockPosition->getZ()){
-			return false;
-		}
-
-		$world = $pos->getWorld();
-		$block = $world->getBlock($pos);
-		if(!($block instanceof Anvil)){
-			return false;
-		}
-
-		if(Utils::getRandomFloat() >= 0.12){
-			return true;
-		}
-
-		if($block->getDamage() >= Anvil::VERY_DAMAGED){
-			if(BlockEventHelper::die($block, VanillaBlocks::AIR())){
-				$world->addSound($pos, new AnvilBreakSound());
-			}
-		}else{
-			$world->setBlock($pos, $block->setDamage($block->getDamage() + 1));
-			$world->addSound($pos, new AnvilUseSound());
-		}
-
-		return true;
-	}
-
 	public function handleSetPlayerGameType(SetPlayerGameTypePacket $packet) : bool{
 		$gameMode = $this->session->getTypeConverter()->protocolGameModeToCore($packet->gamemode);
 		if($gameMode !== $this->player->getGamemode()){
@@ -1126,9 +1086,6 @@ class InGamePacketHandler extends PacketHandler{
 		switch($packet->type){
 			case BookEditPacket::TYPE_REPLACE_PAGE:
 				$text = self::checkBookText($packet->text, "page text", self::PAGE_LENGTH_SOFT_LIMIT_CHARS, WritableBookPage::PAGE_LENGTH_HARD_LIMIT_BYTES, $cancel);
-				if($packet->pageNumber < 0){
-					throw new PacketHandlingException("Page number cannot be negative");
-				}
 				$newBook->setPageText($packet->pageNumber, $text);
 				$modifiedPages[] = $packet->pageNumber;
 				break;
@@ -1150,9 +1107,6 @@ class InGamePacketHandler extends PacketHandler{
 				$modifiedPages[] = $packet->pageNumber;
 				break;
 			case BookEditPacket::TYPE_SWAP_PAGES:
-				if($packet->pageNumber < 0 || $packet->secondaryPageNumber < 0){
-					throw new PacketHandlingException("Page numbers cannot be negative");
-				}
 				if(!$newBook->pageExists($packet->pageNumber) || !$newBook->pageExists($packet->secondaryPageNumber)){
 					//the client will create pages on its own without telling us until it tries to switch them
 					$newBook->addPage(max($packet->pageNumber, $packet->secondaryPageNumber));
@@ -1191,7 +1145,7 @@ class InGamePacketHandler extends PacketHandler{
 		 */
 		$oldPageCount = count($oldBook->getPages());
 		$newPageCount = count($newBook->getPages());
-		if(($newPageCount > $oldPageCount && $newPageCount > 50)){
+		if(($newPageCount > $oldPageCount && $newPageCount > self::MAX_BOOK_PAGES)){
 			$this->session->getLogger()->debug("Cancelled book edit due to adding too many pages (new page count would be $newPageCount)");
 			$cancel = true;
 		}

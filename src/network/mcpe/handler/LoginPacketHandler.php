@@ -52,7 +52,9 @@ use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
 use function base64_decode;
 use function chr;
+use function count;
 use function gettype;
+use function is_array;
 use function is_object;
 use function json_decode;
 use function md5;
@@ -72,6 +74,9 @@ class LoginPacketHandler extends PacketHandler{
 	 * has far less memory to do it with, so it must not be as large as a client likes.
 	 */
 	private const MAX_AUTH_INFO_LENGTH = 256 * 1024;
+	private const MAX_CLIENT_DATA_LIST_LENGTH = 256;
+	//the client sends 4 per tint, and these multiply with the tint count
+	private const MAX_PIECE_TINT_COLORS = 16;
 
 	/**
 	 * @phpstan-param \Closure(PlayerInfo) : void $playerInfoConsumer
@@ -296,6 +301,34 @@ class LoginPacketHandler extends PacketHandler{
 	}
 
 	/**
+	 * @param mixed[] $claims
+	 *
+	 * @throws PacketHandlingException
+	 */
+	private static function checkClientDataLists(array $claims) : void{
+		foreach(["AnimatedImageData", "PersonaPieces", "PieceTintColors"] as $name){
+			self::checkClientDataList($claims[$name] ?? null, $name, self::MAX_CLIENT_DATA_LIST_LENGTH);
+		}
+		$tints = $claims["PieceTintColors"] ?? null;
+		if(is_array($tints)){
+			foreach($tints as $tint){
+				if(is_array($tint)){
+					self::checkClientDataList($tint["Colors"] ?? null, "PieceTintColors.Colors", self::MAX_PIECE_TINT_COLORS);
+				}
+			}
+		}
+	}
+
+	/**
+	 * @throws PacketHandlingException
+	 */
+	private static function checkClientDataList(mixed $list, string $name, int $max) : void{
+		if(is_array($list) && count($list) > $max){
+			throw new PacketHandlingException("Too many elements in $name (" . count($list) . "), at most $max are accepted");
+		}
+	}
+
+	/**
 	 * @throws PacketHandlingException
 	 */
 	protected function parseClientData(string $clientDataJwt) : ClientData{
@@ -304,6 +337,7 @@ class LoginPacketHandler extends PacketHandler{
 		}catch(JwtException $e){
 			throw PacketHandlingException::wrap($e);
 		}
+		self::checkClientDataLists($clientDataClaims);
 
 		$mapper = $this->defaultJsonMapper("ClientData JWT body");
 		try{

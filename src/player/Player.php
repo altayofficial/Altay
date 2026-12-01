@@ -191,8 +191,6 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	private const MAX_REACH_DISTANCE_CREATIVE = 13;
 	private const MAX_REACH_DISTANCE_SURVIVAL = 7;
 	private const MAX_REACH_DISTANCE_ENTITY_INTERACTION = 8;
-	/** How far a player may have moved since the last tick before its reach is measured from where it was instead */
-	private const REACH_MOVEMENT_LENIENCY = 4;
 
 	public const DEFAULT_FLIGHT_SPEED_MULTIPLIER = 0.05;
 
@@ -1634,15 +1632,6 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	public function canInteract(Vector3 $pos, float $maxDistance, float $maxDiff = M_SQRT3 / 2) : bool{
 		$eyePos = $this->getEyePos();
 		if($eyePos->distanceSquared($pos) > $maxDistance ** 2){
-			return false;
-		}
-
-		//plugins only get to see where the player ended up at the end of the tick, so a client could hop somewhere,
-		//do something and hop back without anyone noticing - measure from where it was last seen as well
-		$dx = $pos->x - $this->lastLocation->x;
-		$dy = $pos->y - ($this->lastLocation->y + $this->getEyeHeight());
-		$dz = $pos->z - $this->lastLocation->z;
-		if(($dx * $dx) + ($dy * $dy) + ($dz * $dz) > ($maxDistance + self::REACH_MOVEMENT_LENIENCY) ** 2){
 			return false;
 		}
 

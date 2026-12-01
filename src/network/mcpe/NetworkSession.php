@@ -59,6 +59,7 @@ use pocketmine\network\mcpe\handler\ResourcePacksPacketHandler;
 use pocketmine\network\mcpe\handler\SessionStartPacketHandler;
 use pocketmine\network\mcpe\handler\SpawnResponsePacketHandler;
 use pocketmine\network\mcpe\protocol\AvailableCommandsPacket;
+use pocketmine\network\mcpe\protocol\BlockActorDataPacket;
 use pocketmine\network\mcpe\protocol\ChunkRadiusUpdatedPacket;
 use pocketmine\network\mcpe\protocol\ClientboundCloseFormPacket;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
@@ -151,6 +152,14 @@ class NetworkSession{
 	private const INCOMING_GAME_PACKETS_BUFFER_TICKS = 100;
 
 	private const INCOMING_PACKET_BATCH_HARD_LIMIT = 300;
+
+	/**
+	 * The NBT of a BlockActorDataPacket is read in full while the packet is decoded, and a list of one byte
+	 * tags costs about a hundred bytes of memory for each byte received. A client only sends this packet for
+	 * the text of a sign, and BaseSign won't take more than 1000 bytes per face, so a real one stays well under this.
+	 * The cost is paid per packet and a batch can carry a lot of them, so this needs to stay small.
+	 */
+	private const MAX_BLOCK_ACTOR_DATA_PACKET_LENGTH = 4096;
 
 	private const LOGIN_TIMEOUT_SECONDS = 10;
 	private const DISCONNECT_TIMEOUT_SECONDS = 5.0;
@@ -519,6 +528,11 @@ class NetworkSession{
 					$this->unhandledPacketDebug($packet, $buffer, "Discarded without decoding");
 				}
 				return;
+			}
+
+			if($packet instanceof BlockActorDataPacket && strlen($buffer) > self::MAX_BLOCK_ACTOR_DATA_PACKET_LENGTH){
+				//this has to be refused before decoding: decoding is what costs
+				throw new PacketHandlingException("BlockActorDataPacket of " . strlen($buffer) . " bytes, at most " . self::MAX_BLOCK_ACTOR_DATA_PACKET_LENGTH . " are allowed");
 			}
 
 			$decodeTimings = Timings::getDecodeDataPacketTimings($packet);

@@ -150,6 +150,8 @@ class InGamePacketHandler extends PacketHandler{
 
 	private const RIGHT_CLICK_ITEM_USE_DEDUP_TICKS = 2;
 
+	private const SKIN_CHANGE_COOLDOWN_TICKS = 100;
+
 	protected float $lastRightClickTime = 0.0;
 	protected ?UseItemTransactionData $lastRightClickData = null;
 
@@ -167,6 +169,8 @@ class InGamePacketHandler extends PacketHandler{
 	public bool $forceMoveSync = false;
 
 	protected ?string $lastRequestedFullSkinId = null;
+
+	private int $lastSkinChangeTick = -1000;
 
 	public function __construct(
 		private Player $player,
@@ -1040,6 +1044,12 @@ class InGamePacketHandler extends PacketHandler{
 			$this->session->getLogger()->debug("Refused duplicate skin change request");
 			return true;
 		}
+		$currentTick = $this->player->getServer()->getTick();
+		if($currentTick - $this->lastSkinChangeTick < self::SKIN_CHANGE_COOLDOWN_TICKS){
+			$this->session->getLogger()->debug("Ignored skin change request, the last one was less than " . self::SKIN_CHANGE_COOLDOWN_TICKS . " ticks ago");
+			return true;
+		}
+		$this->lastSkinChangeTick = $currentTick;
 		$this->lastRequestedFullSkinId = $packet->skin->getFullSkinId();
 
 		$this->session->getLogger()->debug("Processing skin change request");

@@ -305,15 +305,11 @@ class InventoryManager{
 			[$inventory, $slot] = $info;
 			$predicted = $action->newItem->getItemStack();
 
+			//don't decode this here, a transaction can carry a lot of actions and most predictions are never compared.
+			//itemStackExtraDataEqual() copes with garbage, this just bounds what one comparison can cost
 			if(strlen($predicted->getRawExtraData()) > self::MAX_PREDICTED_EXTRA_DATA_LENGTH){
 				continue;
 			}
-			try{
-				$this->session->getTypeConverter()->deserializeItemStackExtraData($predicted->getRawExtraData(), $predicted->getId());
-			}catch(PacketDecodeException | DataDecodeException $e){
-				throw new PacketHandlingException("Invalid extra data in a predicted item: " . $e->getMessage(), 0, $e);
-			}
-
 			$this->addPredictedSlotChangeInternal($inventory, $slot, $predicted);
 		}
 	}

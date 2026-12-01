@@ -441,6 +441,7 @@ class InventoryManager{
 	}
 
 	public function onCurrentWindowRemove() : void{
+		$this->pendingOpenWindowCallback = null;
 		if(isset($this->networkIdToInventoryMap[$this->lastInventoryNetworkId])){
 			$this->remove($this->lastInventoryNetworkId);
 			$this->session->sendDataPacket(ContainerClosePacket::create($this->lastInventoryNetworkId, $this->currentWindowType, true));

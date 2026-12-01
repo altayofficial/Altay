@@ -1740,7 +1740,7 @@ class World implements ChunkManager{
 	 * @phpstan-return list<CompoundTag>
 	 */
 	private function saveChunkEntities(int $chunkHash) : array{
-		return array_map(fn(Entity $e) => $e->saveNBT(), array_values(array_filter($this->entitiesByChunk[$chunkHash] ?? [], fn(Entity $e) => $e->canSaveWithChunk())));
+		return array_map(fn(Entity $e) => $e->saveNBT(), array_values(array_filter($this->entitiesByChunk[$chunkHash] ?? [], fn(Entity $e) => $e->canSaveWithChunk() && !$e->isFlaggedForDespawn())));
 	}
 
 	private function saveQueuedChunks() : void{

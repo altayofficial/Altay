@@ -70,6 +70,7 @@ use pocketmine\lang\KnownTranslationFactory;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Facing;
 use pocketmine\math\Vector3;
+use pocketmine\nbt\tag\CompoundTag;
 use pocketmine\nbt\tag\IntTag;
 use pocketmine\nbt\tag\StringTag;
 use pocketmine\network\mcpe\convert\TypeConverter;
@@ -97,6 +98,7 @@ use pocketmine\world\format\io\GlobalBlockStateHandlers;
 use pocketmine\world\format\io\LoadedChunkData;
 use pocketmine\world\format\io\WritableWorldProvider;
 use pocketmine\world\format\LightArray;
+use pocketmine\world\format\PalettedBlockArray;
 use pocketmine\world\format\SubChunk;
 use pocketmine\world\generator\executor\AsyncGeneratorExecutor;
 use pocketmine\world\generator\executor\GeneratorExecutor;
@@ -357,10 +359,10 @@ class World implements ChunkManager{
 	private array $chunkLock = [];
 	private int $maxConcurrentChunkPopulationTasks = 2;
 	/**
-	 * Chunks the last autosave hasn't written yet, see queueAutoSave()
+	 * Snapshots the last autosave hasn't written yet and the dirty flags to write them with, see queueAutoSave()
 	 *
-	 * @var true[]
-	 * @phpstan-var array<ChunkPosHash, true>
+	 * @var mixed[][]
+	 * @phpstan-var array<ChunkPosHash, array{ChunkData, int}>
 	 */
 	private array $autoSaveQueue = [];
 	/** Seconds an unused chunk waits in the unload queue */
@@ -1674,16 +1676,16 @@ class World implements ChunkManager{
 			foreach($this->chunks as $chunkHash => $chunk){
 				$this->writeChunk($chunkHash, $chunk);
 			}
-			$this->autoSaveQueue = [];
 		}finally{
 			$this->timings->syncChunkSave->stopTiming();
 		}
 	}
 
 	/**
-	 * Saves the world data right away and leaves the loaded chunks to be written over the next ticks, a few
-	 * milliseconds' worth per tick. Writing every chunk in one go freezes a busy server for seconds, which is a
-	 * lot to pay for something that only matters if it crashes.
+	 * Takes a snapshot of every loaded chunk right away, along with the world data, but leaves writing the chunks to
+	 * the next ticks, a few milliseconds' worth per tick. Writing every chunk in one go freezes a busy server for
+	 * seconds. Since what gets written is the state at the time of the call, players saved at the same time still
+	 * match the chunks around them.
 	 *
 	 * @internal
 	 */
@@ -1696,11 +1698,45 @@ class World implements ChunkManager{
 
 		$this->provider->getWorldData()->setTime($this->time);
 		$this->provider->getWorldData()->save();
-		foreach($this->chunks as $chunkHash => $_){
-			$this->autoSaveQueue[$chunkHash] = true;
+		foreach($this->chunks as $chunkHash => $chunk){
+			//a snapshot from the last autosave may not have been written yet, it still needs whatever it was carrying
+			$dirtyFlags = $this->getChunkSaveDirtyFlags($chunkHash, $chunk) | ($this->autoSaveQueue[$chunkHash][1] ?? 0);
+			$this->autoSaveQueue[$chunkHash] = [
+				new ChunkData(
+					($dirtyFlags & (Chunk::DIRTY_FLAG_BLOCKS | Chunk::DIRTY_FLAG_BIOMES)) !== 0 ? self::copySubChunkTerrain($chunk) : [],
+					$chunk->isPopulated(),
+					$this->saveChunkEntities($chunkHash),
+					array_map(fn(Tile $t) => $t->saveNBT(), array_values($chunk->getTiles()))
+				),
+				$dirtyFlags
+			];
+			//anything changed from here on is for the next save
+			$chunk->clearTerrainDirtyFlags();
 		}
 
 		return true;
+	}
+
+	/**
+	 * @return SubChunk[]
+	 * @phpstan-return array<int, SubChunk>
+	 */
+	private static function copySubChunkTerrain(Chunk $chunk) : array{
+		//light isn't saved to the world, no point copying it
+		return array_map(fn(SubChunk $subChunk) => new SubChunk(
+			$subChunk->getEmptyBlockId(),
+			array_map(fn(PalettedBlockArray $layer) => clone $layer, $subChunk->getBlockLayers()),
+			clone $subChunk->getBiomeArray()
+		), $chunk->getSubChunks());
+	}
+
+	/**
+	 * @phpstan-param ChunkPosHash $chunkHash
+	 * @return CompoundTag[]
+	 * @phpstan-return list<CompoundTag>
+	 */
+	private function saveChunkEntities(int $chunkHash) : array{
+		return array_map(fn(Entity $e) => $e->saveNBT(), array_values(array_filter($this->entitiesByChunk[$chunkHash] ?? [], fn(Entity $e) => $e->canSaveWithChunk())));
 	}
 
 	private function saveQueuedChunks() : void{
@@ -1710,12 +1746,9 @@ class World implements ChunkManager{
 		$this->timings->syncChunkSave->startTiming();
 		try{
 			$deadline = hrtime(true) + self::AUTOSAVE_TICK_BUDGET_NS;
+			//no autosave check here, these snapshots are from when it was still on, same as if they'd been written then
 			foreach($this->autoSaveQueue as $chunkHash => $_){
-				unset($this->autoSaveQueue[$chunkHash]);
-				$chunk = $this->chunks[$chunkHash] ?? null;
-				if($chunk !== null){
-					$this->writeChunk($chunkHash, $chunk);
-				}
+				$this->writeQueuedChunk($chunkHash);
 				if(hrtime(true) >= $deadline){
 					break;
 				}
@@ -1728,26 +1761,54 @@ class World implements ChunkManager{
 	/**
 	 * @phpstan-param ChunkPosHash $chunkHash
 	 */
+	private function writeQueuedChunk(int $chunkHash) : void{
+		if(!isset($this->autoSaveQueue[$chunkHash])){
+			return;
+		}
+		[$chunkData, $dirtyFlags] = $this->autoSaveQueue[$chunkHash];
+		unset($this->autoSaveQueue[$chunkHash]);
+
+		self::getXZ($chunkHash, $chunkX, $chunkZ);
+		$this->provider->saveChunk($chunkX, $chunkZ, $chunkData, $dirtyFlags);
+
+		//the light we have now only matches what was written if the blocks haven't changed since the snapshot
+		$chunk = $this->chunks[$chunkHash] ?? null;
+		if($chunk !== null && !$chunk->getTerrainDirtyFlag(Chunk::DIRTY_FLAG_BLOCKS)){
+			$terrainChanged = ($dirtyFlags & Chunk::DIRTY_FLAG_BLOCKS) !== 0;
+			$this->saveChunkLight($chunkHash, $chunkX, $chunkZ, $chunk, $terrainChanged, $terrainChanged ? $chunkData->getSubChunks() : $chunk->getSubChunks());
+		}
+	}
+
+	/**
+	 * @phpstan-param ChunkPosHash $chunkHash
+	 */
 	private function writeChunk(int $chunkHash, Chunk $chunk) : void{
 		self::getXZ($chunkHash, $chunkX, $chunkZ);
+		//this supersedes any snapshot still waiting, but it has to carry what the snapshot was going to write
+		$dirtyFlags = $this->getChunkSaveDirtyFlags($chunkHash, $chunk) | ($this->autoSaveQueue[$chunkHash][1] ?? 0);
+		unset($this->autoSaveQueue[$chunkHash]);
 		$this->provider->saveChunk($chunkX, $chunkZ, new ChunkData(
 			$chunk->getSubChunks(),
 			$chunk->isPopulated(),
-			array_map(fn(Entity $e) => $e->saveNBT(), array_values(array_filter($this->getChunkEntities($chunkX, $chunkZ), fn(Entity $e) => $e->canSaveWithChunk()))),
+			$this->saveChunkEntities($chunkHash),
 			array_map(fn(Tile $t) => $t->saveNBT(), array_values($chunk->getTiles())),
-		), $this->getChunkSaveDirtyFlags($chunkHash, $chunk));
-		$this->saveChunkLight($chunkHash, $chunkX, $chunkZ, $chunk);
+		), $dirtyFlags);
+		$this->saveChunkLight($chunkHash, $chunkX, $chunkZ, $chunk, ($dirtyFlags & Chunk::DIRTY_FLAG_BLOCKS) !== 0, $chunk->getSubChunks());
 		$chunk->clearTerrainDirtyFlags();
 	}
 
-	private function saveChunkLight(int $chunkHash, int $chunkX, int $chunkZ, Chunk $chunk) : void{
+	/**
+	 * @param SubChunk[] $savedSubChunks the terrain as it was just written to the world
+	 * @phpstan-param array<int, SubChunk> $savedSubChunks
+	 */
+	private function saveChunkLight(int $chunkHash, int $chunkX, int $chunkZ, Chunk $chunk, bool $terrainChanged, array $savedSubChunks) : void{
 		if($this->lightCache === null){
 			return;
 		}
 		$this->timings->syncChunkSaveLight->startTiming();
 		try{
-			if($chunk->getTerrainDirtyFlag(Chunk::DIRTY_FLAG_BLOCKS) || !isset($this->storedTerrain[$chunkHash])){
-				$this->storedTerrain[$chunkHash] = LightArrayCache::fingerprint($chunk);
+			if($terrainChanged || !isset($this->storedTerrain[$chunkHash])){
+				$this->storedTerrain[$chunkHash] = LightArrayCache::fingerprintSubChunks($savedSubChunks);
 			}elseif(!isset($this->staleLightChunks[$chunkHash]) && ($this->lightCache->has($chunkX, $chunkZ) || $chunk->isLightPopulated() !== true)){
 				return;
 			}
@@ -3605,13 +3666,16 @@ class World implements ChunkManager{
 				}
 			}
 
-			if($trySave && $this->getAutoSave()){
-				$this->timings->syncChunkSave->startTiming();
-				try{
+			$this->timings->syncChunkSave->startTiming();
+			try{
+				if($trySave && $this->getAutoSave()){
 					$this->writeChunk($chunkHash, $chunk);
-				}finally{
-					$this->timings->syncChunkSave->stopTiming();
+				}else{
+					//an autosave already promised to write this one
+					$this->writeQueuedChunk($chunkHash);
 				}
+			}finally{
+				$this->timings->syncChunkSave->stopTiming();
 			}
 
 			foreach($this->getChunkListeners($x, $z) as $listener){

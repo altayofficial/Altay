@@ -258,8 +258,16 @@ final class LightArrayCache{
 	}
 
 	public static function fingerprint(Chunk $chunk) : string{
+		return self::fingerprintSubChunks($chunk->getSubChunks());
+	}
+
+	/**
+	 * @param SubChunk[] $subChunks
+	 * @phpstan-param array<int, SubChunk> $subChunks
+	 */
+	public static function fingerprintSubChunks(array $subChunks) : string{
 		$context = hash_init("xxh128");
-		foreach($chunk->getSubChunks() as $y => $subChunk){
+		foreach($subChunks as $y => $subChunk){
 			$layers = $subChunk->getBlockLayers();
 			hash_update($context, pack("cVC", $y, $subChunk->getEmptyBlockId(), count($layers)));
 			foreach($layers as $layer){

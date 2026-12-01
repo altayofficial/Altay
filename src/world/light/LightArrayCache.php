@@ -55,8 +55,9 @@ final class LightArrayCache{
 	private const ARRAY_SIZE = 2048;
 	private const HEIGHT_MAP_BYTES = 512;
 
-	private const WRITE_BUFFER_SIZE = 16 * 1024 * 1024;
-	private const BLOCK_CACHE_SIZE = 16 * 1024 * 1024;
+	//every world gets one of these, so keep it small. each entry is read once per chunk load, a big block cache buys nothing
+	private const WRITE_BUFFER_SIZE = 4 * 1024 * 1024;
+	private const BLOCK_CACHE_SIZE = 1024 * 1024;
 
 	private \LevelDB $db;
 

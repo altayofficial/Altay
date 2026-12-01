@@ -135,6 +135,7 @@ use function gettype;
 use function hrtime;
 use function intdiv;
 use function is_a;
+use function is_dir;
 use function is_object;
 use function max;
 use function microtime;
@@ -418,7 +419,11 @@ class World implements ChunkManager{
 
 	public WorldTimings $timings;
 
-	private ?LightArrayCache $lightCache;
+	/** Opened the first time it's needed, so worlds that never save don't get a cache written into them */
+	private ?LightArrayCache $lightCache = null;
+	private bool $lightCacheUnavailable = false;
+	/** Only we create it, so once it's known to be missing there's no need to keep asking the filesystem */
+	private bool $lightCacheMissing = false;
 
 	/**
 	 * @var true[]
@@ -630,7 +635,6 @@ class World implements ChunkManager{
 		$this->initRandomTickBlocksFromConfig($cfg);
 
 		$this->timings = new WorldTimings($this);
-		$this->lightCache = LightArrayCache::open(Path::join($this->provider->getPath(), "light_cache"), $this->logger);
 	}
 
 	private function initRandomTickBlocksFromConfig(ServerConfigGroup $cfg) : void{
@@ -1802,25 +1806,48 @@ class World implements ChunkManager{
 	 * @phpstan-param array<int, SubChunk> $savedSubChunks
 	 */
 	private function saveChunkLight(int $chunkHash, int $chunkX, int $chunkZ, Chunk $chunk, bool $terrainChanged, array $savedSubChunks) : void{
-		if($this->lightCache === null){
+		$lightCache = $this->getLightCache(true);
+		if($lightCache === null){
 			return;
 		}
 		$this->timings->syncChunkSaveLight->startTiming();
 		try{
 			if($terrainChanged || !isset($this->storedTerrain[$chunkHash])){
 				$this->storedTerrain[$chunkHash] = LightArrayCache::fingerprintSubChunks($savedSubChunks);
-			}elseif(!isset($this->staleLightChunks[$chunkHash]) && ($this->lightCache->has($chunkX, $chunkZ) || $chunk->isLightPopulated() !== true)){
+			}elseif(!isset($this->staleLightChunks[$chunkHash]) && ($lightCache->has($chunkX, $chunkZ) || $chunk->isLightPopulated() !== true)){
 				return;
 			}
-			$this->lightCache->store($chunkX, $chunkZ, $chunk, $this->storedTerrain[$chunkHash]);
+			$lightCache->store($chunkX, $chunkZ, $chunk, $this->storedTerrain[$chunkHash]);
 			unset($this->staleLightChunks[$chunkHash], $this->droppedLightChunks[$chunkHash]);
 		}finally{
 			$this->timings->syncChunkSaveLight->stopTiming();
 		}
 	}
 
+	/**
+	 * Returns the light cache, opening it if needed. Without $create, a cache that doesn't exist on disk yet stays that
+	 * way, there's nothing in it to read or drop anyway.
+	 */
+	private function getLightCache(bool $create) : ?LightArrayCache{
+		if($this->lightCache !== null || $this->lightCacheUnavailable){
+			return $this->lightCache;
+		}
+		if(!$create && $this->lightCacheMissing){
+			return null;
+		}
+		$path = Path::join($this->provider->getPath(), "light_cache");
+		if(!$create && !is_dir($path)){
+			$this->lightCacheMissing = true;
+			return null;
+		}
+		$this->lightCache = LightArrayCache::open($path, $this->logger);
+		$this->lightCacheUnavailable = $this->lightCache === null;
+		return $this->lightCache;
+	}
+
 	private function invalidateLightCacheAround(int $chunkX, int $chunkZ) : void{
-		if($this->lightCache === null){
+		$lightCache = $this->getLightCache(false);
+		if($lightCache === null){
 			return;
 		}
 		for($x = $chunkX - 1; $x <= $chunkX + 1; ++$x){
@@ -1829,7 +1856,7 @@ class World implements ChunkManager{
 				if(isset($this->chunks[$chunkHash])){
 					$this->staleLightChunks[$chunkHash] = true;
 				}elseif(!isset($this->droppedLightChunks[$chunkHash])){
-					$this->lightCache->drop($x, $z);
+					$lightCache->drop($x, $z);
 					$this->droppedLightChunks[$chunkHash] = true;
 				}
 			}
@@ -3396,11 +3423,12 @@ class World implements ChunkManager{
 			$this->logger->debug("Chunk $x $z has been upgraded, will be saved at the next autosave opportunity");
 		}
 
-		if($this->lightCache !== null){
+		$lightCache = $this->getLightCache(false);
+		if($lightCache !== null){
 			$this->timings->syncChunkLoadLight->startTiming();
 			try{
 				$this->storedTerrain[$chunkHash] = LightArrayCache::fingerprint($chunk);
-				$this->lightCache->restore($x, $z, $chunk, $this->storedTerrain[$chunkHash]);
+				$lightCache->restore($x, $z, $chunk, $this->storedTerrain[$chunkHash]);
 			}finally{
 				$this->timings->syncChunkLoadLight->stopTiming();
 			}

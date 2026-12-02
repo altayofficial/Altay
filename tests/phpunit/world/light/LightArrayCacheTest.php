@@ -122,12 +122,14 @@ final class LightArrayCacheTest extends TestCase{
 		$edited = self::chunk();
 		$edited->setBlockStateId(1, 64, 1, 5);
 		$edited->setBlockStateId(2, 64, 1, 9);
-		self::assertFalse($this->cache->restore(4, 4, $edited, LightArrayCache::fingerprint($edited)));
+		self::assertFalse($this->cache->restore(4, 4, $edited, LightArrayCache::fingerprint($edited), $rejected));
+		self::assertTrue($rejected);
 		self::assertFalse($edited->isLightPopulated());
 
 		$same = self::chunk();
 		$same->setBlockStateId(1, 64, 1, 5);
-		self::assertFalse($this->cache->restore(4, 4, $same, LightArrayCache::fingerprint($same)));
+		self::assertFalse($this->cache->restore(4, 4, $same, LightArrayCache::fingerprint($same), $rejected));
+		self::assertFalse($rejected);
 	}
 
 	public function testSameTerrainIsRestored() : void{
@@ -195,7 +197,8 @@ final class LightArrayCacheTest extends TestCase{
 
 	public function testUnknownChunkIsLeftUntouched() : void{
 		$chunk = self::chunk();
-		self::assertFalse($this->cache->restore(1, 1, $chunk, LightArrayCache::fingerprint($chunk)));
+		self::assertFalse($this->cache->restore(1, 1, $chunk, LightArrayCache::fingerprint($chunk), $rejected));
+		self::assertFalse($rejected);
 		self::assertFalse($chunk->isLightPopulated());
 	}
 

@@ -41,6 +41,7 @@ use function hash_init;
 use function hash_update;
 use function is_dir;
 use function pack;
+use function str_starts_with;
 use function strlen;
 use function substr;
 use function unpack;
@@ -83,6 +84,11 @@ final class LightArrayCache{
 		try{
 			return new self($path);
 		}catch(\LevelDBException $e){
+			if(str_starts_with($e->getMessage(), "IO error: lock ")){
+				//someone else has it open, wiping it from under them would only break their copy too
+				$logger->error("Light cache is in use by another process, light will be computed on every chunk load: " . $e->getMessage());
+				return null;
+			}
 			$logger->warning("Light cache could not be opened and will be rebuilt: " . $e->getMessage());
 		}
 		try{
@@ -90,13 +96,21 @@ final class LightArrayCache{
 				Filesystem::recursiveUnlink($path);
 			}
 			return new self($path);
-		}catch(\LevelDBException | \RuntimeException $e){
+		}catch(\LevelDBException | \RuntimeException | \ErrorException $e){
+			//ErrorException: the directory couldn't be read or cleared, a permissions problem most likely
 			$logger->error("Light cache is unavailable, light will be computed on every chunk load: " . $e->getMessage());
 			return null;
 		}
 	}
 
-	public function restore(int $chunkX, int $chunkZ, Chunk $chunk, string $terrain) : bool{
+	/**
+	 * Puts the stored light back onto the chunk if it was computed for this exact terrain. $rejected tells apart a
+	 * chunk that had no entry from one whose entry was thrown away, which means the terrain changed behind our back.
+	 *
+	 * @param-out bool $rejected
+	 */
+	public function restore(int $chunkX, int $chunkZ, Chunk $chunk, string $terrain, ?bool &$rejected = null) : bool{
+		$rejected = false;
 		$key = self::key($chunkX, $chunkZ);
 		$data = $this->db->get($key);
 		if($data === false){
@@ -109,6 +123,7 @@ final class LightArrayCache{
 			!$this->apply($data, $chunk)
 		){
 			$this->db->delete($key);
+			$rejected = true;
 			return false;
 		}
 		$this->storedHashes[$key] = self::hash($data);

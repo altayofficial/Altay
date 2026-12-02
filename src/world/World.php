@@ -435,6 +435,22 @@ class World implements ChunkManager{
 	 * @phpstan-var array<ChunkPosHash, true>
 	 */
 	private array $staleLightChunks = [];
+	/**
+	 * Chunks whose blocks changed while their light population task was running. The task works on a copy of the
+	 * terrain from when it was submitted, so its result is thrown away for these.
+	 *
+	 * @var true[]
+	 * @phpstan-var array<ChunkPosHash, true>
+	 */
+	private array $changedDuringLightPopulation = [];
+	/**
+	 * Chunks with block changes that skipped the light update (setBlock() with $update off). Their light can't go in
+	 * the cache, it would outlive the chunk and never get corrected.
+	 *
+	 * @var true[]
+	 * @phpstan-var array<ChunkPosHash, true>
+	 */
+	private array $unlitChangeChunks = [];
 
 	/**
 	 * @var string[]
@@ -1460,7 +1476,14 @@ class World implements ChunkManager{
 					if($this->unloaded || ($chunk = $this->getChunk($chunkX, $chunkZ)) === null || $chunk->isLightPopulated() === true){
 						return;
 					}
-					//TODO: calculated light information might not be valid if the terrain changed during light calculation
+					$chunkHash = World::chunkHash($chunkX, $chunkZ);
+					if(isset($this->changedDuringLightPopulation[$chunkHash])){
+						//this was computed for terrain that isn't there anymore, and the light cache would keep it for good
+						unset($this->changedDuringLightPopulation[$chunkHash]);
+						$chunk->setLightPopulated(false);
+						$this->orderLightPopulation($chunkX, $chunkZ);
+						return;
+					}
 
 					$chunk->setHeightMapArray($heightMap);
 					//ints are sub chunks where the light is the same everywhere, see LightPopulationTask
@@ -1479,7 +1502,8 @@ class World implements ChunkManager{
 						}
 					}
 					$chunk->setLightPopulated(true);
-					$this->staleLightChunks[World::chunkHash($chunkX, $chunkZ)] = true;
+					$this->staleLightChunks[$chunkHash] = true;
+					unset($this->unlitChangeChunks[$chunkHash]);
 					$this->markTickingChunkForRecheck($chunkX, $chunkZ);
 				}
 			));
@@ -1817,6 +1841,11 @@ class World implements ChunkManager{
 		}
 		$this->timings->syncChunkSaveLight->startTiming();
 		try{
+			if(isset($this->unlitChangeChunks[$chunkHash])){
+				$lightCache->drop($chunkX, $chunkZ);
+				unset($this->storedTerrain[$chunkHash], $this->staleLightChunks[$chunkHash]);
+				return;
+			}
 			if($terrainChanged || !isset($this->storedTerrain[$chunkHash])){
 				$this->storedTerrain[$chunkHash] = LightArrayCache::fingerprintSubChunks($savedSubChunks);
 			}elseif(!isset($this->staleLightChunks[$chunkHash]) && ($lightCache->has($chunkX, $chunkZ) || $chunk->isLightPopulated() !== true)){
@@ -1851,6 +1880,31 @@ class World implements ChunkManager{
 		$this->lightCache = LightArrayCache::open($path, $this->logger);
 		$this->lightCacheUnavailable = $this->lightCache === null;
 		return $this->lightCache;
+	}
+
+	/**
+	 * Something else changed this chunk's terrain since its light was cached, like an editor working on the world
+	 * while the server was off. The neighbours' cached light may still carry light from the old terrain, and since
+	 * their own terrain didn't change, nothing else would catch it.
+	 */
+	private function relightAroundChangedTerrain(int $chunkX, int $chunkZ) : void{
+		$this->invalidateLightCacheAround($chunkX, $chunkZ);
+		for($x = $chunkX - 1; $x <= $chunkX + 1; ++$x){
+			for($z = $chunkZ - 1; $z <= $chunkZ + 1; ++$z){
+				$chunkHash = World::chunkHash($x, $z);
+				$chunk = $this->chunks[$chunkHash] ?? null;
+				if($chunk === null || ($x === $chunkX && $z === $chunkZ)){
+					continue;
+				}
+				$this->getLightCache(false)?->drop($x, $z);
+				unset($this->staleLightChunks[$chunkHash]);
+				//a population task in flight only looks at the neighbour's own terrain, it's fine
+				if($chunk->isLightPopulated() === true){
+					$chunk->setLightPopulated(false);
+					$this->orderLightPopulation($x, $z);
+				}
+			}
+		}
 	}
 
 	private function invalidateLightCacheAround(int $chunkX, int $chunkZ) : void{
@@ -2282,7 +2336,14 @@ class World implements ChunkManager{
 	}
 
 	public function updateAllLight(int $x, int $y, int $z) : void{
-		if(($chunk = $this->getChunk($x >> Chunk::COORD_BIT_SIZE, $z >> Chunk::COORD_BIT_SIZE)) === null || $chunk->isLightPopulated() !== true){
+		if(($chunk = $this->getChunk($x >> Chunk::COORD_BIT_SIZE, $z >> Chunk::COORD_BIT_SIZE)) === null){
+			return;
+		}
+		$lightPopulated = $chunk->isLightPopulated();
+		if($lightPopulated !== true){
+			if($lightPopulated === null){
+				$this->changedDuringLightPopulation[World::chunkHash($x >> Chunk::COORD_BIT_SIZE, $z >> Chunk::COORD_BIT_SIZE)] = true;
+			}
 			return;
 		}
 
@@ -2531,6 +2592,24 @@ class World implements ChunkManager{
 		if($update){
 			$this->updateAllLight($x, $y, $z);
 			$this->internalNotifyNeighbourBlockUpdate($x, $y, $z);
+		}elseif(
+			$this->blockStateRegistry->light[$oldStateId] !== $this->blockStateRegistry->light[$stateId] ||
+			$this->blockStateRegistry->lightFilter[$oldStateId] !== $this->blockStateRegistry->lightFilter[$stateId] ||
+			isset($this->blockStateRegistry->blocksDirectSkyLight[$oldStateId]) !== isset($this->blockStateRegistry->blocksDirectSkyLight[$stateId])
+		){
+			//no light update for this one, so the light we have is wrong until the chunk is lit from scratch again
+			if($chunk->isLightPopulated() !== true){
+				$this->changedDuringLightPopulation[$chunkHash] = true;
+			}
+			//light crosses chunk borders, so the neighbours' light may be off now as well
+			for($cx = $chunkX - 1; $cx <= $chunkX + 1; ++$cx){
+				for($cz = $chunkZ - 1; $cz <= $chunkZ + 1; ++$cz){
+					$sideHash = World::chunkHash($cx, $cz);
+					if(isset($this->chunks[$sideHash])){
+						$this->unlitChangeChunks[$sideHash] = true;
+					}
+				}
+			}
 		}
 
 		$this->timings->setBlock->stopTiming();
@@ -3125,6 +3204,7 @@ class World implements ChunkManager{
 
 		$this->chunks[$chunkHash] = $chunk;
 		$this->invalidateLightCacheAround($chunkX, $chunkZ);
+		unset($this->changedDuringLightPopulation[$chunkHash], $this->unlitChangeChunks[$chunkHash]);
 		unset($this->knownUngeneratedChunks[$chunkHash]);
 		unset($this->randomTickableSubChunks[$chunkHash], $this->staleRandomTickableSubChunks[$chunkHash]);
 
@@ -3436,7 +3516,11 @@ class World implements ChunkManager{
 			$this->timings->syncChunkLoadLight->startTiming();
 			try{
 				$this->storedTerrain[$chunkHash] = LightArrayCache::fingerprint($chunk);
-				$lightCache->restore($x, $z, $chunk, $this->storedTerrain[$chunkHash]);
+				$rejected = false;
+				$lightCache->restore($x, $z, $chunk, $this->storedTerrain[$chunkHash], $rejected);
+				if($rejected){
+					$this->relightAroundChangedTerrain($x, $z);
+				}
 			}finally{
 				$this->timings->syncChunkLoadLight->stopTiming();
 			}
@@ -3726,9 +3810,15 @@ class World implements ChunkManager{
 			}
 
 			$chunk->onUnload();
-			$this->lightCache?->forget($x, $z);
+			if(isset($this->staleLightChunks[$chunkHash]) || isset($this->unlitChangeChunks[$chunkHash])){
+				//nothing stored it just now, and what the cache has was lit for neighbours that have changed since
+				$this->getLightCache(false)?->drop($x, $z);
+			}else{
+				$this->lightCache?->forget($x, $z);
+			}
 		}
 		unset($this->staleLightChunks[$chunkHash], $this->storedTerrain[$chunkHash]);
+		unset($this->changedDuringLightPopulation[$chunkHash], $this->unlitChangeChunks[$chunkHash]);
 
 		unset($this->chunks[$chunkHash], $this->autoSaveQueue[$chunkHash]);
 		unset($this->legacyDerivedStateChunks[$chunkHash]);

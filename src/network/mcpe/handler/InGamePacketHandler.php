@@ -150,6 +150,8 @@ class InGamePacketHandler extends PacketHandler{
 
 	private const RIGHT_CLICK_ITEM_USE_DEDUP_TICKS = 2;
 
+	private const SKIN_CHANGE_COOLDOWN_TICKS = 100;
+
 	protected float $lastRightClickTime = 0.0;
 	protected ?UseItemTransactionData $lastRightClickData = null;
 
@@ -167,6 +169,10 @@ class InGamePacketHandler extends PacketHandler{
 	public bool $forceMoveSync = false;
 
 	protected ?string $lastRequestedFullSkinId = null;
+
+	private int $lastSkinChangeTick = -1000;
+
+	private ?PlayerSkinPacket $pendingSkinPacket = null;
 
 	public function __construct(
 		private Player $player,
@@ -193,6 +199,10 @@ class InGamePacketHandler extends PacketHandler{
 	}
 
 	public function handlePlayerAuthInput(PlayerAuthInputPacket $packet) : bool{
+		if($this->pendingSkinPacket !== null && $this->player->getServer()->getTick() - $this->lastSkinChangeTick >= self::SKIN_CHANGE_COOLDOWN_TICKS){
+			$this->processSkinChange($this->pendingSkinPacket);
+		}
+
 		$rawPos = $packet->getPosition();
 		$rawYaw = $packet->getYaw();
 		$rawPitch = $packet->getPitch();
@@ -1042,9 +1052,24 @@ class InGamePacketHandler extends PacketHandler{
 		if($packet->skin->getFullSkinId() === $this->lastRequestedFullSkinId){
 			//TODO: HACK! In 1.19.60, the client sends its skin back to us if we sent it a skin different from the one
 			//it's using. We need to prevent this from causing a feedback loop.
+			$this->pendingSkinPacket = null;
 			$this->session->getLogger()->debug("Refused duplicate skin change request");
 			return true;
 		}
+		if($this->player->getServer()->getTick() - $this->lastSkinChangeTick < self::SKIN_CHANGE_COOLDOWN_TICKS){
+			$this->pendingSkinPacket = $packet;
+			$this->session->getLogger()->debug("Deferred skin change request, the last one was less than " . self::SKIN_CHANGE_COOLDOWN_TICKS . " ticks ago");
+			return true;
+		}
+		return $this->processSkinChange($packet);
+	}
+
+	/**
+	 * @throws PacketHandlingException
+	 */
+	private function processSkinChange(PlayerSkinPacket $packet) : bool{
+		$this->pendingSkinPacket = null;
+		$this->lastSkinChangeTick = $this->player->getServer()->getTick();
 		$this->lastRequestedFullSkinId = $packet->skin->getFullSkinId();
 
 		$this->session->getLogger()->debug("Processing skin change request");

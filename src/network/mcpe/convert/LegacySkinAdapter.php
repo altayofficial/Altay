@@ -36,6 +36,7 @@ use function json_encode;
 use function random_bytes;
 use function str_ends_with;
 use function str_repeat;
+use function strlen;
 use const JSON_THROW_ON_ERROR;
 
 class LegacySkinAdapter implements SkinAdapter{
@@ -54,6 +55,8 @@ class LegacySkinAdapter implements SkinAdapter{
 	 * version, which makes the client parse the geometry with the wrong engine and silently drop the skin.
 	 */
 	private const GEOMETRY_ENGINE_VERSION = "0.0.0";
+
+	private const MAX_GEOMETRY_DATA_LENGTH = 256 * 1024;
 
 	public function toSkinData(Skin $skin) : SkinData{
 		$capeData = $skin->getCapeData();
@@ -89,6 +92,12 @@ class LegacySkinAdapter implements SkinAdapter{
 			throw new InvalidSkinException("Missing geometry name field");
 		}
 
-		return new Skin($data->getSkinId(), $data->getSkinImage()->getData(), $capeData, $geometryName, $data->getGeometryData());
+		$skin = new Skin($data->getSkinId(), $data->getSkinImage()->getData(), $capeData, $geometryName, $data->getGeometryData());
+		$geometryLength = strlen($skin->getGeometryData());
+		if($geometryLength > self::MAX_GEOMETRY_DATA_LENGTH){
+			throw new InvalidSkinException("Geometry data must be at most " . self::MAX_GEOMETRY_DATA_LENGTH . " bytes once minified, but have $geometryLength bytes");
+		}
+
+		return $skin;
 	}
 }

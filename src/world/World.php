@@ -192,6 +192,11 @@ class World implements ChunkManager{
 	private const BLOCK_CACHE_SIZE_CAP = 2048;
 
 	public const DEFAULT_CHUNK_UNLOAD_DELAY = 120;
+	/**
+	 * Unused chunks waiting out the unload delay are only kept up to this many. Someone flying or teleporting around
+	 * leaves hundreds of chunks behind every second, and holding all of them for the full delay runs into gigabytes.
+	 */
+	private const MAX_DELAYED_UNLOAD_CHUNKS = 2048;
 
 	/** Time each tick may spend writing chunks left over by an autosave */
 	private const AUTOSAVE_TICK_BUDGET_NS = 4_000_000;
@@ -4210,8 +4215,10 @@ class World implements ChunkManager{
 		if(count($this->unloadQueue) > 0){
 			$maxUnload = 96;
 			$now = microtime(true);
+			//the queue is oldest first, so going over the cap just means the oldest go early
+			$overCap = count($this->unloadQueue) - self::MAX_DELAYED_UNLOAD_CHUNKS;
 			foreach($this->unloadQueue as $index => $time){
-				if(!$force && ($maxUnload <= 0 || $time > ($now - $this->chunkUnloadDelay))){
+				if(!$force && ($maxUnload <= 0 || ($overCap <= 0 && $time > ($now - $this->chunkUnloadDelay)))){
 					break;
 				}
 				World::getXZ($index, $X, $Z);
@@ -4220,6 +4227,7 @@ class World implements ChunkManager{
 				if($this->unloadChunk($X, $Z, true)){
 					unset($this->unloadQueue[$index]);
 					--$maxUnload;
+					--$overCap;
 				}
 			}
 		}

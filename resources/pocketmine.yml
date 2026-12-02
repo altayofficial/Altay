@@ -152,6 +152,7 @@ level-settings:
   default-format: leveldb
   #Seconds an unused chunk stays loaded before it is unloaded. Players moving back and forth across the edge of their
   #view need the same chunks again soon, and with auto-save off an unloaded chunk has to be generated from scratch.
+  #At most 2048 unused chunks per world wait out the delay, past that the oldest are unloaded straight away.
   chunk-unload-delay: 120
 
 chunk-sending:

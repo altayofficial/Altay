@@ -2057,6 +2057,9 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 		if(!$this->canInteract($entity->getLocation(), self::MAX_REACH_DISTANCE_ENTITY_INTERACTION)){
 			$this->logger->debug("Cancelled attack of entity " . $entity->getId() . " due to not currently being interactable");
 			$ev->cancel();
+		}elseif(!$this->canSeeAnyPartOf($entity)){
+			$this->logger->debug("Cancelled attack of entity " . $entity->getId() . " due to blocks being in the way");
+			$ev->cancel();
 		}elseif($this->isSpectator() || ($entity instanceof Player && !$this->server->getConfigGroup()->getConfigBool(ServerProperties::PVP))){
 			$ev->cancel();
 		}
@@ -2155,6 +2158,22 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 		}
 
 		return true;
+	}
+
+	/**
+	 * Attacks don't tell us where the entity was hit, so this checks its middle, head and feet. Someone peeking
+	 * round a corner can be hit as long as one of those can be seen.
+	 */
+	private function canSeeAnyPartOf(Entity $entity) : bool{
+		$bb = $entity->getBoundingBox();
+		$x = ($bb->minX + $bb->maxX) / 2;
+		$z = ($bb->minZ + $bb->maxZ) / 2;
+		foreach([($bb->minY + $bb->maxY) / 2, $bb->maxY - 0.05, $bb->minY + 0.05] as $y){
+			if($this->canSeeEntity($entity, new Vector3($x, $y, $z))){
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

@@ -69,6 +69,12 @@ class ResourcePackManager{
 	private array $encryptionKeys = [];
 
 	/**
+	 * @var string[]
+	 * @phpstan-var array<string, string>
+	 */
+	private array $subpacks = [];
+
+	/**
 	 * @param string $path Path to resource-packs directory.
 	 */
 	public function __construct(string $path, \Logger $logger){
@@ -95,6 +101,11 @@ class ResourcePackManager{
 		$resourceStack = $resourcePacksConfig->get("resource_stack", []);
 		if(!is_array($resourceStack)){
 			throw new \InvalidArgumentException("\"resource_stack\" key should contain a list of pack names");
+		}
+
+		$subpacksConfig = $resourcePacksConfig->get("subpacks", []);
+		if(!is_array($subpacksConfig)){
+			throw new \InvalidArgumentException("\"subpacks\" key should map pack names to subpack folder names");
 		}
 
 		foreach(Utils::promoteKeys($resourceStack) as $pos => $pack){
@@ -127,6 +138,18 @@ class ResourcePackManager{
 						throw new ResourcePackException("Invalid encryption key length, must be exactly 32 bytes");
 					}
 					$this->encryptionKeys[$index] = $key;
+				}
+
+				$subpack = $subpacksConfig[$pack] ?? null;
+				if($subpack !== null){
+					if(!is_string($subpack)){
+						throw new ResourcePackException("Subpack must be a folder name string");
+					}
+					try{
+						$this->setPackSubpack($index, $subpack);
+					}catch(\InvalidArgumentException $e){
+						throw new ResourcePackException($e->getMessage(), 0, $e);
+					}
 				}
 			}catch(ResourcePackException $e){
 				$logger->critical("Could not load resource pack \"$pack\": " . $e->getMessage());
@@ -211,6 +234,11 @@ class ResourcePackManager{
 		}
 		$this->resourcePacks = $resourcePacks;
 		$this->uuidList = $uuidList;
+		foreach(Utils::stringifyKeys($this->subpacks) as $id => $subpack){
+			if(!isset($uuidList[$id])){
+				unset($this->subpacks[$id]);
+			}
+		}
 	}
 
 	/**
@@ -252,5 +280,25 @@ class ResourcePackManager{
 		}else{
 			throw new \InvalidArgumentException("Unknown pack ID $id");
 		}
+	}
+
+	public function getPackSubpack(string $id) : ?string{
+		return $this->subpacks[strtolower($id)] ?? null;
+	}
+
+	/**
+	 * @throws \InvalidArgumentException
+	 */
+	public function setPackSubpack(string $id, ?string $subpack) : void{
+		$id = strtolower($id);
+		if($subpack === null){
+			unset($this->subpacks[$id]);
+			return;
+		}
+		$pack = $this->uuidList[$id] ?? throw new \InvalidArgumentException("Unknown pack ID $id");
+		if($pack instanceof ZippedResourcePack && !isset($pack->getSubpacks()[$subpack])){
+			throw new \InvalidArgumentException("Pack $id does not declare a subpack named \"$subpack\"");
+		}
+		$this->subpacks[$id] = $subpack;
 	}
 }

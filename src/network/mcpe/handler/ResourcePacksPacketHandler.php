@@ -102,17 +102,20 @@ class ResourcePacksPacketHandler extends PacketHandler{
 	/**
 	 * @param ResourcePack[] $resourcePackStack
 	 * @param string[]       $encryptionKeys    pack UUID => key, leave unset for any packs that are not encrypted
+	 * @param string[]       $subpacks
 	 *
 	 * @phpstan-param list<ResourcePack>    $resourcePackStack
 	 * @phpstan-param array<string, string> $encryptionKeys
 	 * @phpstan-param \Closure() : void     $completionCallback
+	 * @phpstan-param array<string, string> $subpacks
 	 */
 	public function __construct(
 		private NetworkSession $session,
 		private array $resourcePackStack,
 		private array $encryptionKeys,
 		private bool $mustAccept,
-		private \Closure $completionCallback
+		private \Closure $completionCallback,
+		private array $subpacks = []
 	){
 		$this->requestQueue = new \SplQueue();
 		foreach($resourcePackStack as $pack){
@@ -133,7 +136,7 @@ class ResourcePacksPacketHandler extends PacketHandler{
 				$pack->getPackVersion(),
 				$pack->getPackSize(),
 				$this->encryptionKeys[$pack->getPackId()] ?? "",
-				"",
+				$this->subpacks[$pack->getPackId()] ?? "",
 				$pack->getPackId(),
 				false
 			);
@@ -216,8 +219,8 @@ class ResourcePacksPacketHandler extends PacketHandler{
 				}
 				$this->requestedStack = true;
 
-				$stack = array_map(static function(ResourcePack $pack) : ResourcePackStackEntry{
-					return new ResourcePackStackEntry($pack->getPackId(), $pack->getPackVersion(), ""); //TODO: subpacks
+				$stack = array_map(function(ResourcePack $pack) : ResourcePackStackEntry{
+					return new ResourcePackStackEntry($pack->getPackId(), $pack->getPackVersion(), $this->subpacks[$pack->getPackId()] ?? "");
 				}, $this->resourcePackStack);
 
 				//we support chemistry blocks by default, the client should already have these installed

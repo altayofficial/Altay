@@ -48,4 +48,7 @@ final class Manifest{
 
 	/** @var ManifestDependencyEntry[] */
 	public ?array $dependencies = null;
+
+	/** @var ManifestSubpackEntry[] */
+	public ?array $subpacks = null;
 }

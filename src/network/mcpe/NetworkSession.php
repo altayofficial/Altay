@@ -30,6 +30,7 @@ use pmmp\encoding\ByteBufferWriter;
 use pmmp\encoding\DataDecodeException;
 use pocketmine\entity\effect\EffectInstance;
 use pocketmine\event\player\PlayerDuplicateLoginEvent;
+use pocketmine\event\player\PlayerPackSettingChangeEvent;
 use pocketmine\event\player\PlayerResourcePackOfferEvent;
 use pocketmine\event\server\DataPacketDecodeEvent;
 use pocketmine\event\server\DataPacketReceiveEvent;
@@ -62,6 +63,7 @@ use pocketmine\network\mcpe\protocol\AvailableCommandsPacket;
 use pocketmine\network\mcpe\protocol\ChunkRadiusUpdatedPacket;
 use pocketmine\network\mcpe\protocol\ClientboundCloseFormPacket;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
+use pocketmine\network\mcpe\protocol\ClientboundPackSettingsRemotePackCatalogPacket;
 use pocketmine\network\mcpe\protocol\DisconnectPacket;
 use pocketmine\network\mcpe\protocol\ModalFormRequestPacket;
 use pocketmine\network\mcpe\protocol\MovePlayerPacket;
@@ -86,6 +88,17 @@ use pocketmine\network\mcpe\protocol\TextPacket;
 use pocketmine\network\mcpe\protocol\ToastRequestPacket;
 use pocketmine\network\mcpe\protocol\TransferPacket;
 use pocketmine\network\mcpe\protocol\types\AbilitiesData;
+use pocketmine\network\mcpe\protocol\types\BoolPackSetting;
+use pocketmine\network\mcpe\protocol\types\FloatPackSetting;
+use pocketmine\network\mcpe\protocol\types\PackSetting;
+use pocketmine\network\mcpe\protocol\types\resourcepacks\DropdownPackSettingDefinition;
+use pocketmine\network\mcpe\protocol\types\resourcepacks\MultiSelectPackSettingDefinition;
+use pocketmine\network\mcpe\protocol\types\resourcepacks\PackSettingDefinition;
+use pocketmine\network\mcpe\protocol\types\resourcepacks\RemotePackSettingsPack;
+use pocketmine\network\mcpe\protocol\types\resourcepacks\SliderPackSettingDefinition;
+use pocketmine\network\mcpe\protocol\types\resourcepacks\TogglePackSettingDefinition;
+use pocketmine\network\mcpe\protocol\types\StringArrayPackSetting;
+use pocketmine\network\mcpe\protocol\types\StringPackSetting;
 use pocketmine\network\mcpe\protocol\types\AbilitiesLayer;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
 use pocketmine\network\mcpe\protocol\types\command\CommandData;
@@ -113,15 +126,19 @@ use pocketmine\player\UsedChunkStatus;
 use pocketmine\player\XboxLivePlayerInfo;
 use pocketmine\promise\Promise;
 use pocketmine\promise\PromiseResolver;
+use pocketmine\resourcepacks\ResourcePack;
+use pocketmine\resourcepacks\ZippedResourcePack;
 use pocketmine\Server;
 use pocketmine\timings\Timings;
 use pocketmine\utils\AssumptionFailedError;
 use pocketmine\utils\ObjectSet;
 use pocketmine\utils\TextFormat;
+use pocketmine\utils\Utils;
 use pocketmine\world\format\io\GlobalItemDataHandlers;
 use pocketmine\world\Position;
 use pocketmine\world\World;
 use pocketmine\YmlServerProperties;
+use Ramsey\Uuid\Uuid;
 use function array_map;
 use function array_slice;
 use function array_values;
@@ -207,6 +224,18 @@ class NetworkSession{
 	private array $ackPromisesByReceiptId = [];
 
 	private ?InventoryManager $invManager = null;
+
+	/**
+	 * @var ResourcePack[]
+	 * @phpstan-var array<string, ResourcePack>
+	 */
+	private array $offeredResourcePacks = [];
+
+	/**
+	 * @var PackSetting[][]
+	 * @phpstan-var array<string, array<string, PackSetting>>
+	 */
+	private array $packSettingValues = [];
 
 	/**
 	 * @var \Closure[]|ObjectSet
@@ -1048,17 +1077,25 @@ class NetworkSession{
 		$packManager = $this->server->getResourcePackManager();
 		$resourcePacks = $packManager->getResourceStack();
 		$keys = [];
+		$subpacks = [];
 		foreach($resourcePacks as $resourcePack){
 			$key = $packManager->getPackEncryptionKey($resourcePack->getPackId());
 			if($key !== null){
 				$keys[$resourcePack->getPackId()] = $key;
 			}
+			$subpack = $packManager->getPackSubpack($resourcePack->getPackId());
+			if($subpack !== null){
+				$subpacks[$resourcePack->getPackId()] = $subpack;
+			}
 		}
-		$event = new PlayerResourcePackOfferEvent($this->info, $resourcePacks, $keys, $packManager->resourcePacksRequired());
+		$event = new PlayerResourcePackOfferEvent($this->info, $resourcePacks, $keys, $packManager->resourcePacksRequired(), $subpacks);
 		$event->call();
+		foreach($event->getResourcePacks() as $resourcePack){
+			$this->offeredResourcePacks[strtolower($resourcePack->getPackId())] = $resourcePack;
+		}
 		$this->setHandler(new ResourcePacksPacketHandler($this, $event->getResourcePacks(), $event->getEncryptionKeys(), $event->mustAccept(), function() : void{
 			$this->createPlayer();
-		}));
+		}, $event->getSubpacks()));
 	}
 
 	private function beginSpawnSequence() : void{
@@ -1080,6 +1117,82 @@ class NetworkSession{
 		$this->player->doFirstSpawn();
 		$this->forceAsyncCompression = false;
 		$this->setHandler(new InGamePacketHandler($this->player, $this, $this->invManager));
+		$this->syncPackSettings();
+	}
+
+	public function syncPackSettings() : void{
+		$packs = [];
+		foreach(Utils::stringifyKeys($this->offeredResourcePacks) as $id => $pack){
+			if(!($pack instanceof ZippedResourcePack) || count($pack->getSettingDefinitions()) === 0){
+				continue;
+			}
+			$packs[] = new RemotePackSettingsPack(
+				Uuid::fromString($pack->getPackId()),
+				$pack->getPackVersion(),
+				$pack->getPackId(),
+				$pack->getPackName(),
+				$pack->getPackDescription(),
+				false,
+				false,
+				false,
+				$pack->getSettingDefinitions(),
+				array_values($this->getPackSettingValues($id)),
+				[]
+			);
+		}
+		if(count($packs) > 0){
+			$this->sendDataPacket(ClientboundPackSettingsRemotePackCatalogPacket::create($packs));
+		}
+	}
+
+	/**
+	 * @return PackSetting[]
+	 * @phpstan-return array<string, PackSetting>
+	 */
+	public function getPackSettingValues(string $packId) : array{
+		$packId = strtolower($packId);
+		$pack = $this->offeredResourcePacks[$packId] ?? null;
+		if(!($pack instanceof ZippedResourcePack)){
+			return [];
+		}
+		$values = [];
+		foreach($pack->getSettingDefinitions() as $definition){
+			$default = $this->getDefaultPackSetting($definition);
+			if($default !== null){
+				$values[$default->getName()] = $this->packSettingValues[$packId][$default->getName()] ?? $default;
+			}
+		}
+		return $values;
+	}
+
+	/**
+	 * @internal
+	 */
+	public function onPackSettingChange(string $packId, PackSetting $setting) : bool{
+		$packId = strtolower($packId);
+		$pack = $this->offeredResourcePacks[$packId] ?? null;
+		if(!($pack instanceof ZippedResourcePack)){
+			return false;
+		}
+		$previous = $this->getPackSettingValues($packId)[$setting->getName()] ?? null;
+		if($previous === null || $previous->getTypeId() !== $setting->getTypeId()){
+			return false;
+		}
+
+		$player = $this->player ?? throw new AssumptionFailedError("Pack settings can only change in-game");
+		(new PlayerPackSettingChangeEvent($player, $pack, $setting, $previous))->call();
+		$this->packSettingValues[$packId][$setting->getName()] = $setting;
+		return true;
+	}
+
+	private function getDefaultPackSetting(PackSettingDefinition $definition) : ?PackSetting{
+		return match(true){
+			$definition instanceof SliderPackSettingDefinition => new FloatPackSetting($definition->getName(), $definition->getDefault()),
+			$definition instanceof TogglePackSettingDefinition => new BoolPackSetting($definition->getName(), $definition->getDefault()),
+			$definition instanceof DropdownPackSettingDefinition => new StringPackSetting($definition->getName(), $definition->getDefault()),
+			$definition instanceof MultiSelectPackSettingDefinition => new StringArrayPackSetting($definition->getName(), $definition->getDefaults()),
+			default => null
+		};
 	}
 
 	public function onServerDeath(Translatable|string $deathMessage) : void{

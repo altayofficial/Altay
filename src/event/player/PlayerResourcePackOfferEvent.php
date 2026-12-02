@@ -40,15 +40,18 @@ class PlayerResourcePackOfferEvent extends Event{
 	/**
 	 * @param ResourcePack[] $resourcePacks
 	 * @param string[]       $encryptionKeys pack UUID => key, leave unset for any packs that are not encrypted
+	 * @param string[]       $subpacks
 	 *
 	 * @phpstan-param list<ResourcePack>    $resourcePacks
 	 * @phpstan-param array<string, string> $encryptionKeys
+	 * @phpstan-param array<string, string> $subpacks
 	 */
 	public function __construct(
 		private readonly PlayerInfo $playerInfo,
 		private array $resourcePacks,
 		private array $encryptionKeys,
-		private bool $mustAccept
+		private bool $mustAccept,
+		private array $subpacks = []
 	){}
 
 	public function getPlayerInfo() : PlayerInfo{
@@ -59,10 +62,13 @@ class PlayerResourcePackOfferEvent extends Event{
 	 * Adds a resource pack to the top of the stack.
 	 * The resources in this pack will be applied over the top of any existing packs.
 	 */
-	public function addResourcePack(ResourcePack $entry, ?string $encryptionKey = null) : void{
+	public function addResourcePack(ResourcePack $entry, ?string $encryptionKey = null, ?string $subpack = null) : void{
 		array_unshift($this->resourcePacks, $entry);
 		if($encryptionKey !== null){
 			$this->encryptionKeys[$entry->getPackId()] = $encryptionKey;
+		}
+		if($subpack !== null){
+			$this->subpacks[$entry->getPackId()] = $subpack;
 		}
 	}
 
@@ -73,13 +79,16 @@ class PlayerResourcePackOfferEvent extends Event{
 	 *
 	 * @param ResourcePack[] $resourcePacks
 	 * @param string[]       $encryptionKeys pack UUID => key, leave unset for any packs that are not encrypted
+	 * @param string[]       $subpacks
 	 *
 	 * @phpstan-param list<ResourcePack>    $resourcePacks
 	 * @phpstan-param array<string, string> $encryptionKeys
+	 * @phpstan-param array<string, string> $subpacks
 	 */
-	public function setResourcePacks(array $resourcePacks, array $encryptionKeys) : void{
+	public function setResourcePacks(array $resourcePacks, array $encryptionKeys, array $subpacks = []) : void{
 		$this->resourcePacks = $resourcePacks;
 		$this->encryptionKeys = $encryptionKeys;
+		$this->subpacks = $subpacks;
 	}
 
 	/**
@@ -96,6 +105,14 @@ class PlayerResourcePackOfferEvent extends Event{
 	 */
 	public function getEncryptionKeys() : array{
 		return $this->encryptionKeys;
+	}
+
+	/**
+	 * @return string[]
+	 * @phpstan-return array<string, string>
+	 */
+	public function getSubpacks() : array{
+		return $this->subpacks;
 	}
 
 	public function setMustAccept(bool $mustAccept) : void{

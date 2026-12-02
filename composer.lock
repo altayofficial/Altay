@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "05c1fe932e993cc1ba16e432ef912b90",
+    "content-hash": "a288627b82840bdaa34d31e344dce02a",
     "packages": [
         {
             "name": "adhocore/json-comment",
@@ -92,16 +92,16 @@
         },
         {
             "name": "altayofficial/bedrock-protocol",
-            "version": "dev-bedrock-1.26.70",
+            "version": "dev-bedrock-1.27.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/BedrockProtocol.git",
-                "reference": "053919770f10707383932c8e80c91d583bb57c85"
+                "reference": "b86353163c312e920b24d6b4388eba84a1c66566"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/BedrockProtocol/zipball/053919770f10707383932c8e80c91d583bb57c85",
-                "reference": "053919770f10707383932c8e80c91d583bb57c85",
+                "url": "https://api.github.com/repos/altayofficial/BedrockProtocol/zipball/b86353163c312e920b24d6b4388eba84a1c66566",
+                "reference": "b86353163c312e920b24d6b4388eba84a1c66566",
                 "shasum": ""
             },
             "require": {
@@ -134,9 +134,10 @@
             "description": "An implementation of the Minecraft: Bedrock Edition protocol in PHP",
             "support": {
                 "issues": "https://github.com/altayofficial/BedrockProtocol/issues",
-                "source": "https://github.com/altayofficial/BedrockProtocol/tree/bedrock-1.26.70"
+                "source": "https://github.com/altayofficial/BedrockProtocol/tree/bedrock-1.27.0"
             },
-            "time": "2026-11-10T16:59:32+00:00"
+            "time": "2026-12-02T17:36:59+00:00",
+            "published-time": "2026-12-02T17:37:11+00:00"
         },
         {
             "name": "altayofficial/dtls",
@@ -3848,5 +3849,5 @@
     "platform-overrides": {
         "php": "8.1.0"
     },
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "8d814ed13d4fd1b936ff62d8c59c8340",
+    "content-hash": "853b80b3e5850d86b7c0a2f58a18149c",
     "packages": [
         {
             "name": "adhocore/json-comment",
@@ -93,16 +93,16 @@
         },
         {
             "name": "altayofficial/bedrock-protocol",
-            "version": "61.2.1+bedrock-1.26.60",
+            "version": "61.2.2+bedrock-1.26.60",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/BedrockProtocol.git",
-                "reference": "3d7d76414dce2fee5eb3b04cb84a162b8d6e423e"
+                "reference": "ff826e650a64c72690088d2815568bd6f8b35155"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/BedrockProtocol/zipball/3d7d76414dce2fee5eb3b04cb84a162b8d6e423e",
-                "reference": "3d7d76414dce2fee5eb3b04cb84a162b8d6e423e",
+                "url": "https://api.github.com/repos/altayofficial/BedrockProtocol/zipball/ff826e650a64c72690088d2815568bd6f8b35155",
+                "reference": "ff826e650a64c72690088d2815568bd6f8b35155",
                 "shasum": ""
             },
             "require": {
@@ -135,10 +135,10 @@
             "description": "An implementation of the Minecraft: Bedrock Edition protocol in PHP",
             "support": {
                 "issues": "https://github.com/altayofficial/BedrockProtocol/issues",
-                "source": "https://github.com/altayofficial/BedrockProtocol/tree/61.2.1+bedrock-1.26.60"
+                "source": "https://github.com/altayofficial/BedrockProtocol/tree/61.2.2+bedrock-1.26.60"
             },
-            "time": "2026-12-01T13:44:49+00:00",
-            "published-time": "2026-12-01T13:44:55+00:00"
+            "time": "2026-12-02T17:58:33+00:00",
+            "published-time": "2026-12-02T17:59:42+00:00"
         },
         {
             "name": "altayofficial/binaryutils",

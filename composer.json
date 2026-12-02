@@ -32,7 +32,7 @@
       "composer-runtime-api": "^2.0",
       "adhocore/json-comment": "~1.2.0",
       "altayofficial/bedrock-data": "~6.10.0+bedrock-1.26.60",
-      "altayofficial/bedrock-protocol": "~61.2.1+bedrock-1.26.60",
+      "altayofficial/bedrock-protocol": "~61.2.2+bedrock-1.26.60",
       "altayofficial/binaryutils": "^0.2.8",
       "altayofficial/color": "^0.3.2",
       "altayofficial/errorhandler": "^0.7.2",

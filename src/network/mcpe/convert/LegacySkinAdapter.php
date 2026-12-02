@@ -83,11 +83,6 @@ class LegacySkinAdapter implements SkinAdapter{
 			return new Skin("Standard_Custom", str_repeat(random_bytes(3) . "\xff", 4096));
 		}
 
-		$geometryData = $data->getGeometryData();
-		if(strlen($geometryData) > self::MAX_GEOMETRY_DATA_LENGTH){
-			throw new InvalidSkinException("Geometry data must be at most " . self::MAX_GEOMETRY_DATA_LENGTH . " bytes, but have " . strlen($geometryData) . " bytes");
-		}
-
 		$capeData = $data->isPersonaCapeOnClassic() ? "" : $data->getCapeImage()->getData();
 
 		$resourcePatch = json_decode($data->getResourcePatch(), true);
@@ -97,6 +92,12 @@ class LegacySkinAdapter implements SkinAdapter{
 			throw new InvalidSkinException("Missing geometry name field");
 		}
 
-		return new Skin($data->getSkinId(), $data->getSkinImage()->getData(), $capeData, $geometryName, $geometryData);
+		$skin = new Skin($data->getSkinId(), $data->getSkinImage()->getData(), $capeData, $geometryName, $data->getGeometryData());
+		$geometryLength = strlen($skin->getGeometryData());
+		if($geometryLength > self::MAX_GEOMETRY_DATA_LENGTH){
+			throw new InvalidSkinException("Geometry data must be at most " . self::MAX_GEOMETRY_DATA_LENGTH . " bytes once minified, but have $geometryLength bytes");
+		}
+
+		return $skin;
 	}
 }

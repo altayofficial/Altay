@@ -36,9 +36,9 @@ final class LegacySkinAdapterTest extends TestCase{
 
 	private const MAX_GEOMETRY_DATA_LENGTH = 256 * 1024;
 
-	private static function skinDataWithGeometry(int $length) : SkinData{
-		$geometryData = '{"a":"' . str_repeat("a", $length - 8) . '"}';
-		self::assertSame($length, strlen($geometryData));
+	private static function skinDataWithGeometry(int $length, int $padding = 0) : SkinData{
+		$geometryData = '{"a":"' . str_repeat("a", $length - 8) . '"' . str_repeat(" ", $padding) . '}';
+		self::assertSame($length + $padding, strlen($geometryData));
 
 		return new SkinData(
 			"test",
@@ -52,6 +52,12 @@ final class LegacySkinAdapterTest extends TestCase{
 		$skin = (new LegacySkinAdapter())->fromSkinData(self::skinDataWithGeometry(self::MAX_GEOMETRY_DATA_LENGTH));
 
 		self::assertSame(self::MAX_GEOMETRY_DATA_LENGTH, strlen($skin->getGeometryData()));
+	}
+
+	public function testGeometryIsMeasuredOnceMinified() : void{
+		$skin = (new LegacySkinAdapter())->fromSkinData(self::skinDataWithGeometry(1024, self::MAX_GEOMETRY_DATA_LENGTH));
+
+		self::assertSame(1024, strlen($skin->getGeometryData()));
 	}
 
 	public function testGeometryOverTheLimitIsRejected() : void{

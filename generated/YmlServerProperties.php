@@ -65,6 +65,7 @@ final class YmlServerProperties{
 	public const CHUNK_TICKING_TICK_RADIUS = 'chunk-ticking.tick-radius';
 	public const CONSOLE = 'console';
 	public const CONSOLE_ENABLE_INPUT = 'console.enable-input';
+	public const CONSOLE_LINE_EDITOR = 'console.line-editor';
 	public const CONSOLE_TITLE_TICK = 'console.title-tick';
 	public const DEBUG = 'debug';
 	public const DEBUG_LEVEL = 'debug.level';

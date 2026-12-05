@@ -219,6 +219,9 @@ console:
   #Whether to accept commands via the console. If disabled, anything typed on the console will be ignored.
   #Useful to save resources on headless servers where the console is never used (e.g. hosted server, Docker, etc.)
   enable-input: true
+  #Whether to use the built-in line editor for console input: tab completion, input hints and history (up/down arrows).
+  #Only works on Linux and macOS when the server runs in a real terminal, otherwise input is read line by line as usual.
+  line-editor: true
   #Choose whether to enable server stats reporting on the console title.
   #NOTE: The title ticker will be disabled regardless if console colours are not enabled.
   title-tick: true

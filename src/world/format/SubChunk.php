@@ -25,23 +25,31 @@ declare(strict_types=1);
 
 namespace pocketmine\world\format;
 
-use function array_map;
-use function count;
-
 class SubChunk{
 	public const COORD_BIT_SIZE = 4;
 	public const COORD_MASK = ~(~0 << self::COORD_BIT_SIZE);
 	public const EDGE_LENGTH = 1 << self::COORD_BIT_SIZE;
 
 	/**
-	 * SubChunk constructor.
+	 * One read-only LightArray per uniform level, shared by every sub chunk that has that light everywhere. Every
+	 * LightArray costs about 2.5 KB no matter what's in it, and most sub chunks are all dark or all lit, so this is
+	 * most of the memory a loaded chunk would otherwise take.
 	 *
-	 * @param PalettedBlockArray[] $blockLayers
-	 * @phpstan-param list<PalettedBlockArray> $blockLayers
+	 * @var LightArray[]
+	 * @phpstan-var array<int, LightArray>
+	 */
+	private static array $uniformLightArrays = [];
+
+	private bool $skyLightShared = false;
+	private bool $blockLightShared = false;
+
+	/**
+	 * SubChunk constructor.
 	 */
 	public function __construct(
 		private int $emptyBlockId,
-		private array $blockLayers,
+		private ?PalettedBlockArray $blockLayer0,
+		private ?PalettedBlockArray $blockLayer1,
 		private PalettedBlockArray $biomes,
 		private ?LightArray $skyLight = null,
 		private ?LightArray $blockLight = null
@@ -62,7 +70,7 @@ class SubChunk{
 	 * This may report non-empty erroneously if the chunk has been modified and not garbage-collected.
 	 */
 	public function isEmptyFast() : bool{
-		return count($this->blockLayers) === 0;
+		return $this->blockLayer0 === null && $this->blockLayer1 === null;
 	}
 
 	/**
@@ -72,33 +80,45 @@ class SubChunk{
 	public function getEmptyBlockId() : int{ return $this->emptyBlockId; }
 
 	public function getBlockStateId(int $x, int $y, int $z) : int{
-		if(count($this->blockLayers) === 0){
-			return $this->emptyBlockId;
-		}
-		return $this->blockLayers[0]->get($x, $y, $z);
+		return $this->blockLayer0?->get($x, $y, $z) ?? $this->emptyBlockId;
 	}
 
 	public function setBlockStateId(int $x, int $y, int $z, int $block) : void{
-		if(count($this->blockLayers) === 0){
-			$this->blockLayers[] = new PalettedBlockArray($this->emptyBlockId);
+		if($this->blockLayer0 === null){
+			$this->blockLayer0 = new PalettedBlockArray($this->emptyBlockId);
 		}
-		$this->blockLayers[0]->set($x, $y, $z, $block);
+		$this->blockLayer0->set($x, $y, $z, $block);
+	}
+
+	public function getBlockLayer0() : ?PalettedBlockArray{
+		return $this->blockLayer0;
+	}
+
+	public function getBlockLayer1() : ?PalettedBlockArray{
+		return $this->blockLayer1;
 	}
 
 	/**
 	 * @return PalettedBlockArray[]
-	 * @phpstan-return list<PalettedBlockArray>
+	 * @phpstan-return array{}|array{PalettedBlockArray}|array{PalettedBlockArray, PalettedBlockArray}
 	 */
 	public function getBlockLayers() : array{
-		return $this->blockLayers;
+		$layers = [];
+		if($this->blockLayer0 !== null){
+			$layers[] = $this->blockLayer0;
+		}
+		if($this->blockLayer1 !== null){
+			$layers[] = $this->blockLayer1;
+		}
+		return $layers;
 	}
 
 	public function getHighestBlockAt(int $x, int $z) : ?int{
-		if(count($this->blockLayers) === 0){
+		if($this->blockLayer0 === null){
 			return null;
 		}
 		for($y = self::EDGE_LENGTH - 1; $y >= 0; --$y){
-			if($this->blockLayers[0]->get($x, $y, $z) !== $this->emptyBlockId){
+			if($this->blockLayer0->get($x, $y, $z) !== $this->emptyBlockId){
 				return $y;
 			}
 		}
@@ -108,20 +128,83 @@ class SubChunk{
 
 	public function getBiomeArray() : PalettedBlockArray{ return $this->biomes; }
 
+	/**
+	 * Returns this sub chunk's own sky light array, which can be written to. Use getBlockSkyLightAt() to only read,
+	 * since this has to give the sub chunk a private copy of a shared uniform array first.
+	 */
 	public function getBlockSkyLightArray() : LightArray{
+		if($this->skyLightShared && $this->skyLight !== null){
+			$this->skyLightShared = false;
+			return $this->skyLight = clone $this->skyLight;
+		}
 		return $this->skyLight ??= LightArray::fill(0);
+	}
+
+	public function getBlockSkyLightAt(int $x, int $y, int $z) : int{
+		return $this->skyLight?->get($x, $y, $z) ?? 0;
 	}
 
 	public function setBlockSkyLightArray(LightArray $data) : void{
 		$this->skyLight = $data;
+		$this->skyLightShared = false;
 	}
 
+	/**
+	 * Sets the same sky light level everywhere in this sub chunk without giving it an array of its own.
+	 */
+	public function setUniformBlockSkyLight(int $level) : void{
+		$this->skyLight = $level === 0 ? null : self::getUniformLightArray($level);
+		$this->skyLightShared = $level !== 0;
+	}
+
+	public function getUniformBlockSkyLight() : ?int{
+		if($this->skyLight === null){
+			return 0;
+		}
+		return $this->skyLightShared ? $this->skyLight->get(0, 0, 0) : null;
+	}
+
+	/**
+	 * Returns this sub chunk's own block light array, which can be written to. Use getBlockLightAt() to only read,
+	 * since this has to give the sub chunk a private copy of a shared uniform array first.
+	 */
 	public function getBlockLightArray() : LightArray{
+		if($this->blockLightShared && $this->blockLight !== null){
+			$this->blockLightShared = false;
+			return $this->blockLight = clone $this->blockLight;
+		}
 		return $this->blockLight ??= LightArray::fill(0);
+	}
+
+	public function getBlockLightAt(int $x, int $y, int $z) : int{
+		return $this->blockLight?->get($x, $y, $z) ?? 0;
 	}
 
 	public function setBlockLightArray(LightArray $data) : void{
 		$this->blockLight = $data;
+		$this->blockLightShared = false;
+	}
+
+	/**
+	 * Sets the same block light level everywhere in this sub chunk without giving it an array of its own.
+	 */
+	public function setUniformBlockLight(int $level) : void{
+		$this->blockLight = $level === 0 ? null : self::getUniformLightArray($level);
+		$this->blockLightShared = $level !== 0;
+	}
+
+	public function getUniformBlockLight() : ?int{
+		if($this->blockLight === null){
+			return 0;
+		}
+		return $this->blockLightShared ? $this->blockLight->get(0, 0, 0) : null;
+	}
+
+	private static function getUniformLightArray(int $level) : LightArray{
+		if($level < 0 || $level > 15){
+			throw new \InvalidArgumentException("Light level must be in range 0-15, got $level");
+		}
+		return self::$uniformLightArrays[$level] ??= LightArray::fill($level);
 	}
 
 	/**
@@ -131,36 +214,41 @@ class SubChunk{
 		return [];
 	}
 
-	public function collectGarbage() : void{
-		$cleanedLayers = [];
-		foreach($this->blockLayers as $layer){
-			$layer->collectGarbage();
-
-			if($layer->getBitsPerBlock() !== 0 || $layer->get(0, 0, 0) !== $this->emptyBlockId){
-				$cleanedLayers[] = $layer;
-			}
+	private static function gcBlockPalette(?PalettedBlockArray $layer, int $emptyBlockId) : ?PalettedBlockArray{
+		if($layer === null){
+			return null;
 		}
-		$this->blockLayers = $cleanedLayers;
+		$layer->collectGarbage();
+		return $layer->getBitsPerBlock() === 0 && $layer->get(0, 0, 0) === $emptyBlockId ? null : $layer;
+	}
+
+	public function collectGarbage() : void{
+		$this->blockLayer0 = self::gcBlockPalette($this->blockLayer0, $this->emptyBlockId);
+		$this->blockLayer1 = self::gcBlockPalette($this->blockLayer1, $this->emptyBlockId);
+		if($this->blockLayer0 === null && $this->blockLayer1 !== null){
+			$this->blockLayer0 = $this->blockLayer1;
+			$this->blockLayer1 = null;
+		}
 		$this->biomes->collectGarbage();
 
-		if($this->skyLight !== null && $this->skyLight->isUniform(0)){
+		if($this->skyLight !== null && !$this->skyLightShared && $this->skyLight->isUniform(0)){
 			$this->skyLight = null;
 		}
-		if($this->blockLight !== null && $this->blockLight->isUniform(0)){
+		if($this->blockLight !== null && !$this->blockLightShared && $this->blockLight->isUniform(0)){
 			$this->blockLight = null;
 		}
 	}
 
 	public function __clone(){
-		$this->blockLayers = array_map(function(PalettedBlockArray $array) : PalettedBlockArray{
-			return clone $array;
-		}, $this->blockLayers);
+		$this->blockLayer0 = $this->blockLayer0 !== null ? clone $this->blockLayer0 : null;
+		$this->blockLayer1 = $this->blockLayer1 !== null ? clone $this->blockLayer1 : null;
 		$this->biomes = clone $this->biomes;
 
-		if($this->skyLight !== null){
+		//shared uniform arrays are never written to, so the copy can keep pointing at them
+		if($this->skyLight !== null && !$this->skyLightShared){
 			$this->skyLight = clone $this->skyLight;
 		}
-		if($this->blockLight !== null){
+		if($this->blockLight !== null && !$this->blockLightShared){
 			$this->blockLight = clone $this->blockLight;
 		}
 	}

@@ -68,7 +68,7 @@ final class NetherNetTransportFactory implements TransportFactory{
 		private ?string $tlsCertificatePath = null,
 		private ?string $tlsKeyPath = null,
 		private int $maxPendingNegotiations = 64,
-		private int $maxNegotiationsPerAddress = 32,
+		private int $maxNegotiationsPerAddress = 8,
 		private bool $verboseLogging = false,
 		private int $handshakeTimeout = NetherNetTransport::DEFAULT_HANDSHAKE_TIMEOUT,
 		private ?int $udpPort = null,

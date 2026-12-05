@@ -25,7 +25,9 @@ declare(strict_types=1);
 
 namespace pocketmine\world\light;
 
+use pocketmine\utils\AssumptionFailedError;
 use pocketmine\world\format\LightArray;
+use pocketmine\world\format\PalettedBlockArray;
 use pocketmine\world\format\SubChunk;
 use pocketmine\world\utils\SubChunkExplorer;
 use pocketmine\world\utils\SubChunkExplorerStatus;
@@ -50,11 +52,29 @@ class BlockLightUpdate extends LightUpdate{
 		return $this->subChunkExplorer->currentSubChunk->getBlockLightArray();
 	}
 
+	protected function getCurrentLight(int $x, int $y, int $z) : int{
+		return ($this->subChunkExplorer->currentSubChunk ?? throw new AssumptionFailedError("Explorer should be on a valid sub chunk"))->getBlockLightAt($x, $y, $z);
+	}
+
 	public function recalculateNode(int $x, int $y, int $z) : void{
 		if($this->subChunkExplorer->moveTo($x, $y, $z) !== SubChunkExplorerStatus::INVALID){
 			$block = $this->subChunkExplorer->currentSubChunk->getBlockStateId($x & SubChunk::COORD_MASK, $y & SubChunk::COORD_MASK, $z & SubChunk::COORD_MASK);
 			$this->setAndUpdateLight($x, $y, $z, max($this->lightEmitters[$block] ?? 0, $this->getHighestAdjacentLight($x, $y, $z) - ($this->lightFilters[$block] ?? self::BASE_LIGHT_FILTER)));
 		}
+	}
+
+	private function layerHasLightEmitter(?PalettedBlockArray $layer) : bool{
+		if($layer === null){
+			return false;
+		}
+
+		foreach($layer->getPalette() as $state){
+			if(($this->lightEmitters[$state] ?? 0) > 0){
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	public function recalculateChunk(int $chunkX, int $chunkZ) : int{
@@ -65,15 +85,13 @@ class BlockLightUpdate extends LightUpdate{
 
 		$lightSources = 0;
 		foreach($chunk->getSubChunks() as $subChunkY => $subChunk){
-			$subChunk->setBlockLightArray(LightArray::fill(0));
+			$subChunk->setUniformBlockLight(0);
 
-			foreach($subChunk->getBlockLayers() as $layer){
-				foreach($layer->getPalette() as $state){
-					if(($this->lightEmitters[$state] ?? 0) > 0){
-						$lightSources += $this->scanForLightEmittingBlocks($subChunk, $chunkX << SubChunk::COORD_BIT_SIZE, $subChunkY << SubChunk::COORD_BIT_SIZE, $chunkZ << SubChunk::COORD_BIT_SIZE);
-						break 2;
-					}
-				}
+			if(
+				$this->layerHasLightEmitter($subChunk->getBlockLayer0()) ||
+				$this->layerHasLightEmitter($subChunk->getBlockLayer1())
+			){
+				$lightSources += $this->scanForLightEmittingBlocks($subChunk, $chunkX << SubChunk::COORD_BIT_SIZE, $subChunkY << SubChunk::COORD_BIT_SIZE, $chunkZ << SubChunk::COORD_BIT_SIZE);
 			}
 		}
 

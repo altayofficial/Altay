@@ -65,6 +65,7 @@ final class YmlServerProperties{
 	public const CHUNK_TICKING_TICK_RADIUS = 'chunk-ticking.tick-radius';
 	public const CONSOLE = 'console';
 	public const CONSOLE_ENABLE_INPUT = 'console.enable-input';
+	public const CONSOLE_LINE_EDITOR = 'console.line-editor';
 	public const CONSOLE_TITLE_TICK = 'console.title-tick';
 	public const DEBUG = 'debug';
 	public const DEBUG_LEVEL = 'debug.level';
@@ -72,6 +73,7 @@ final class YmlServerProperties{
 	public const EDUCATION_ENABLED = 'education.enabled';
 	public const LEVEL_SETTINGS = 'level-settings';
 	public const LEVEL_SETTINGS_AUTO_SAVE = 'level-settings.auto-save';
+	public const LEVEL_SETTINGS_CHUNK_UNLOAD_DELAY = 'level-settings.chunk-unload-delay';
 	public const LEVEL_SETTINGS_DEFAULT_FORMAT = 'level-settings.default-format';
 	public const LEVEL_SETTINGS_DEFAULT_WORLD = 'level-settings.default-world';
 	public const LEVEL_SETTINGS_DEFAULT_WORLD_GENERATOR = 'level-settings.default-world.generator';

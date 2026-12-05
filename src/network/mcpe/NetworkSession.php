@@ -61,6 +61,9 @@ use pocketmine\network\mcpe\handler\SpawnResponsePacketHandler;
 use pocketmine\network\mcpe\protocol\AvailableCommandsPacket;
 use pocketmine\network\mcpe\protocol\ChunkRadiusUpdatedPacket;
 use pocketmine\network\mcpe\protocol\ClientboundCloseFormPacket;
+use pocketmine\network\mcpe\protocol\ClientboundDataDrivenUICloseScreenPacket;
+use pocketmine\network\mcpe\protocol\ClientboundDataDrivenUIShowScreenPacket;
+use pocketmine\network\mcpe\protocol\ClientboundDataStorePacket;
 use pocketmine\network\mcpe\protocol\ClientboundPacket;
 use pocketmine\network\mcpe\protocol\DisconnectPacket;
 use pocketmine\network\mcpe\protocol\ModalFormRequestPacket;
@@ -88,12 +91,23 @@ use pocketmine\network\mcpe\protocol\TransferPacket;
 use pocketmine\network\mcpe\protocol\types\AbilitiesData;
 use pocketmine\network\mcpe\protocol\types\AbilitiesLayer;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
+use pocketmine\network\mcpe\protocol\types\cereal\DynamicValue;
+use pocketmine\network\mcpe\protocol\types\cereal\DynamicValueBool;
+use pocketmine\network\mcpe\protocol\types\cereal\DynamicValueDouble;
+use pocketmine\network\mcpe\protocol\types\cereal\DynamicValueLong;
+use pocketmine\network\mcpe\protocol\types\cereal\DynamicValueMap;
+use pocketmine\network\mcpe\protocol\types\cereal\DynamicValueString;
 use pocketmine\network\mcpe\protocol\types\command\CommandData;
 use pocketmine\network\mcpe\protocol\types\command\CommandHardEnum;
 use pocketmine\network\mcpe\protocol\types\command\CommandOverload;
 use pocketmine\network\mcpe\protocol\types\command\CommandParameter;
 use pocketmine\network\mcpe\protocol\types\command\CommandPermissions;
 use pocketmine\network\mcpe\protocol\types\CompressionAlgorithm;
+use pocketmine\network\mcpe\protocol\types\ddui\DataStoreChange;
+use pocketmine\network\mcpe\protocol\types\ddui\DataStoreUpdate;
+use pocketmine\network\mcpe\protocol\types\ddui\update\BoolDataStoreUpdateValue;
+use pocketmine\network\mcpe\protocol\types\ddui\update\DoubleDataStoreUpdateValue;
+use pocketmine\network\mcpe\protocol\types\ddui\update\StringDataStoreUpdateValue;
 use pocketmine\network\mcpe\protocol\types\DimensionIds;
 use pocketmine\network\mcpe\protocol\types\DisconnectReason;
 use pocketmine\network\mcpe\protocol\types\PlayerListEntry;
@@ -116,10 +130,12 @@ use pocketmine\timings\Timings;
 use pocketmine\utils\AssumptionFailedError;
 use pocketmine\utils\ObjectSet;
 use pocketmine\utils\TextFormat;
+use pocketmine\utils\Utils;
 use pocketmine\world\format\io\GlobalItemDataHandlers;
 use pocketmine\world\Position;
 use pocketmine\world\World;
 use pocketmine\YmlServerProperties;
+use function array_filter;
 use function array_map;
 use function array_slice;
 use function array_values;
@@ -127,8 +143,13 @@ use function base64_encode;
 use function bin2hex;
 use function count;
 use function get_class;
+use function get_debug_type;
+use function hrtime;
 use function implode;
-use function in_array;
+use function is_array;
+use function is_bool;
+use function is_float;
+use function is_int;
 use function is_string;
 use function json_encode;
 use function ord;
@@ -143,6 +164,9 @@ use function ucfirst;
 use const JSON_THROW_ON_ERROR;
 
 class NetworkSession{
+	/** Data store every vanilla data driven screen reads from. */
+	public const DATA_DRIVEN_UI_DATA_STORE = "minecraft";
+
 	private const INCOMING_PACKET_BATCH_PER_TICK = 2; //usually max 1 per tick, but transactions arrive separately
 	private const INCOMING_PACKET_BATCH_BUFFER_TICKS = 100; //enough to account for a 5-second lag spike
 
@@ -152,6 +176,8 @@ class NetworkSession{
 	private const INCOMING_PACKET_BATCH_HARD_LIMIT = 300;
 
 	private const LOGIN_TIMEOUT_SECONDS = 10;
+	private const DISCONNECT_TIMEOUT_SECONDS = 5.0;
+	private const DISCONNECT_TRANSPORT_GRACE_SECONDS = 1.0;
 
 	private PacketRateLimiter $packetBatchLimiter;
 	private PacketRateLimiter $gamePacketLimiter;
@@ -170,11 +196,13 @@ class NetworkSession{
 
 	private bool $connected = true;
 	private bool $disconnectGuard = false;
+	private bool $transportClosed = false;
+	private ?float $disconnectDeadline = null;
+	private ?float $transportCloseTime = null;
 	private bool $loggedIn = false;
 	private bool $authenticated = false;
 	private int $connectTime;
 	private ?CompoundTag $cachedOfflinePlayerData = null;
-
 
 	/**
 	 * @var string[]
@@ -587,7 +615,7 @@ class NetworkSession{
 	 * @phpstan-param PromiseResolver<true>|null $ackReceiptResolver
 	 */
 	private function sendDataPacketInternal(ClientboundPacket $packet, bool $immediate, ?PromiseResolver $ackReceiptResolver) : bool{
-		if(!$this->connected){
+		if(!$this->connected || $this->transportClosed){
 			return false;
 		}
 		//Basic safety restriction. TODO: improve this
@@ -675,7 +703,9 @@ class NetworkSession{
 	 * @internal
 	 */
 	public function addToSendBuffer(string $buffer) : void{
-		$this->sendBuffer[] = $buffer;
+		if($this->connected && !$this->transportClosed){
+			$this->sendBuffer[] = $buffer;
+		}
 	}
 
 	private function flushGamePacketQueue() : void{
@@ -718,6 +748,9 @@ class NetworkSession{
 	public function getTypeConverter() : TypeConverter{ return $this->typeConverter; }
 
 	public function queueCompressed(CompressBatchPromise|string $payload, bool $immediate = false) : void{
+		if(!$this->connected || $this->transportClosed){
+			return;
+		}
 		Timings::$playerNetworkSend->startTiming();
 		try{
 			//if the next packet causes a flush, avoid unnecessarily flushing twice
@@ -742,7 +775,7 @@ class NetworkSession{
 				$this->flushCompressedQueue();
 			}else{
 				$batch->onResolve(function() : void{
-					if($this->connected){
+					if(!$this->transportClosed){
 						$this->flushCompressedQueue();
 					}
 				});
@@ -753,6 +786,14 @@ class NetworkSession{
 	}
 
 	private function flushCompressedQueue() : void{
+		if($this->transportClosed){
+			return;
+		}
+		if($this->disconnectDeadline !== null && hrtime(true) / 1e9 >= $this->disconnectDeadline){
+			$this->closeTransport();
+
+			return;
+		}
 		Timings::$playerNetworkSend->startTiming();
 		try{
 			while(!$this->compressedQueue->isEmpty()){
@@ -774,6 +815,9 @@ class NetworkSession{
 		}finally{
 			Timings::$playerNetworkSend->stopTiming();
 		}
+		if(!$this->connected && !$this->transportClosed && $this->compressedQueue->isEmpty() && $this->transportCloseTime === null){
+			$this->transportCloseTime = hrtime(true) / 1e9 + self::DISCONNECT_TRANSPORT_GRACE_SECONDS;
+		}
 	}
 
 	/**
@@ -793,22 +837,29 @@ class NetworkSession{
 	/**
 	 * @phpstan-param \Closure() : void $func
 	 */
-	private function tryDisconnect(\Closure $func, Translatable|string $reason) : void{
+	private function tryDisconnect(\Closure $func, Translatable|string $reason, bool $drain = true) : void{
 		if($this->connected && !$this->disconnectGuard){
 			$this->disconnectGuard = true;
 			$func();
+			$this->setHandler(null);
+			$this->connected = false;
 			$this->disconnectGuard = false;
-			$this->flushGamePacketQueue();
-			$this->sender->close("");
+			if($drain){
+				$this->disconnectDeadline = hrtime(true) / 1e9 + self::DISCONNECT_TIMEOUT_SECONDS;
+				$this->flushGamePacketQueue();
+			}else{
+				$this->sendBuffer = [];
+			}
 			foreach($this->disposeHooks as $callback){
 				$callback();
 			}
 			$this->disposeHooks->clear();
-			$this->setHandler(null);
-			$this->connected = false;
-
 			$ackPromisesByReceiptId = $this->ackPromisesByReceiptId;
 			$this->ackPromisesByReceiptId = [];
+			foreach($this->compressedQueue as $index => [$batch, $ackPromises, $networkFlush]){
+				$ackPromisesByReceiptId[] = $ackPromises;
+				$this->compressedQueue[$index] = [$batch, [], $networkFlush];
+			}
 			foreach($ackPromisesByReceiptId as $resolvers){
 				foreach($resolvers as $resolver){
 					$resolver->reject();
@@ -821,6 +872,23 @@ class NetworkSession{
 			}
 
 			$this->logger->info($this->server->getLanguage()->translate(KnownTranslationFactory::pocketmine_network_session_close($reason)));
+			if($drain){
+				$this->flushCompressedQueue();
+			}
+		}
+	}
+
+	public function isTransportClosed() : bool{
+		return $this->transportClosed;
+	}
+
+	public function closeTransport() : void{
+		if(!$this->transportClosed){
+			$this->transportClosed = true;
+			$this->disconnectDeadline = null;
+			$this->transportCloseTime = null;
+			$this->compressedQueue = new \SplQueue();
+			$this->sender->close("");
 		}
 	}
 
@@ -905,7 +973,8 @@ class NetworkSession{
 			if($this->player !== null){
 				$this->player->onPostDisconnect($reason, null);
 			}
-		}, $reason);
+		}, $reason, drain: false);
+		$this->closeTransport();
 	}
 
 	private function setAuthenticationStatus(bool $authenticated, bool $authRequired, Translatable|string|null $error, ?string $clientPubKey) : void{
@@ -1010,11 +1079,11 @@ class NetworkSession{
 		foreach($resourcePacks as $resourcePack){
 			$key = $packManager->getPackEncryptionKey($resourcePack->getPackId());
 			if($key !== null){
-				$keys[$resourcePack->getPackId()] = $key;
+				$keys[$resourcePack->getPackId()->toString()] = $key;
 			}
 			$cdnUrl = $packManager->getPackCdnUrl($resourcePack->getPackId());
 			if($cdnUrl !== null){
-				$cdnUrls[$resourcePack->getPackId()] = $cdnUrl;
+				$cdnUrls[$resourcePack->getPackId()->toString()] = $cdnUrl;
 			}
 		}
 		$event = new PlayerResourcePackOfferEvent($this->info, $resourcePacks, $keys, $packManager->resourcePacksRequired());
@@ -1179,21 +1248,24 @@ class NetworkSession{
 
 	public function syncAvailableCommands() : void{
 		$commandData = [];
-		foreach($this->server->getCommandMap()->getCommands() as $command){
-			if(isset($commandData[$command->getLabel()]) || $command->getLabel() === "help" || !$command->testPermissionSilent($this->player)){
+		$globalAliasMap = $this->server->getCommandMap()->getAliasMap();
+		$userAliasMap = $this->player->getCommandAliasMap();
+		foreach($this->server->getCommandMap()->getUniqueCommands() as $command){
+			if(!$command->testPermissionSilent($this->player)){
 				continue;
 			}
 
-			$lname = strtolower($command->getLabel());
-			$aliases = $command->getAliases();
-			$aliasObj = null;
-			if(count($aliases) > 0){
-				if(!in_array($lname, $aliases, true)){
-					//work around a client bug which makes the original name not show when aliases are used
-					$aliases[] = $lname;
-				}
-				$aliasObj = new CommandHardEnum(ucfirst($command->getLabel()) . "Aliases", $aliases);
+			$userAliases = $userAliasMap->getMergedAliases($command->getId(), $globalAliasMap);
+			//the client doesn't like it when we override /help
+			$aliases = array_values(array_filter($userAliases, fn(string $alias) => $alias !== "help" && $alias !== "?"));
+			if(count($aliases) === 0){
+				continue;
 			}
+			$firstNetworkAlias = $aliases[0];
+			//use filtered aliases for command name discovery - this allows /help to still be shown as /pocketmine:help
+			//on the client without conflicting with the client's built-in /help command
+			$lname = strtolower($firstNetworkAlias);
+			$aliasObj = new CommandHardEnum(ucfirst($firstNetworkAlias) . "Aliases", $aliases);
 
 			$description = $command->getDescription();
 			$data = new CommandData(
@@ -1208,10 +1280,10 @@ class NetworkSession{
 				chainedSubCommandData: []
 			);
 
-			$commandData[$command->getLabel()] = $data;
+			$commandData[] = $data;
 		}
 
-		$this->sendDataPacket(AvailableCommandsPacketAssembler::assemble(array_values($commandData), [], []));
+		$this->sendDataPacket(AvailableCommandsPacketAssembler::assemble($commandData, [], []));
 	}
 
 	/**
@@ -1265,6 +1337,67 @@ class NetworkSession{
 
 	public function onCloseAllForms() : void{
 		$this->sendDataPacket(ClientboundCloseFormPacket::create());
+	}
+
+	/**
+	 * Ships a data driven screen's whole data tree and then tells the client to open it. $id doubles as the data
+	 * instance id, which the client expects to find at the end of $property.
+	 *
+	 * @param mixed[] $data
+	 * @phpstan-param array<string, mixed> $data
+	 */
+	public function onDataDrivenScreenOpen(int $id, string $screenId, string $property, array $data) : void{
+		//hmm, both PNX and Allay send a constant count of 1 and the client is happy with it, so we do the same
+		$this->sendDataPacket(ClientboundDataStorePacket::create([
+			new DataStoreChange(self::DATA_DRIVEN_UI_DATA_STORE, $property, 1, self::toDynamicValue($data)),
+		]));
+		$this->sendDataPacket(ClientboundDataDrivenUIShowScreenPacket::create($screenId, $id, $id));
+	}
+
+	/**
+	 * Pushes one value to one or more paths of an open data driven screen.
+	 *
+	 * @param string[] $paths
+	 * @phpstan-param list<string> $paths
+	 */
+	public function onDataDrivenScreenValue(string $property, array $paths, bool|int|string $value) : void{
+		$wireValue = match(true){
+			is_bool($value) => new BoolDataStoreUpdateValue($value),
+			is_int($value) => new DoubleDataStoreUpdateValue($value), //updates only know doubles, ints included
+			default => new StringDataStoreUpdateValue($value),
+		};
+		$updates = [];
+		foreach($paths as $path){
+			$updates[] = new DataStoreUpdate(self::DATA_DRIVEN_UI_DATA_STORE, $property, $path, $wireValue, 1, 1);
+		}
+		$this->sendDataPacket(ClientboundDataStorePacket::create($updates));
+	}
+
+	public function onDataDrivenScreenClose(int $id) : void{
+		$this->sendDataPacket(ClientboundDataDrivenUICloseScreenPacket::create($id));
+	}
+
+	/**
+	 * Our arrays are always objects on the client side, even the numbered ones, the client wants the
+	 * explicit "length" key instead of real lists.
+	 */
+	private static function toDynamicValue(mixed $value) : ?DynamicValue{
+		if(is_array($value)){
+			$entries = [];
+			foreach(Utils::promoteKeys($value) as $key => $child){
+				//hmm, PHP turns "0" back into an int key anyway, the map writer casts it to string again
+				$entries[(string) $key] = self::toDynamicValue($child);
+			}
+			return new DynamicValueMap($entries);
+		}
+		return match(true){
+			$value === null => null,
+			is_bool($value) => new DynamicValueBool($value),
+			is_int($value) => new DynamicValueLong($value),
+			is_float($value) => new DynamicValueDouble($value),
+			is_string($value) => new DynamicValueString($value),
+			default => throw new \InvalidArgumentException("Cannot send " . get_debug_type($value) . " in a data driven screen"),
+		};
 	}
 
 	/**
@@ -1427,6 +1560,13 @@ class NetworkSession{
 
 	public function tick() : void{
 		if(!$this->isConnected()){
+			if(!$this->transportClosed){
+				$now = hrtime(true) / 1e9;
+				if(($this->disconnectDeadline !== null && $now >= $this->disconnectDeadline) ||
+					($this->transportCloseTime !== null && $now >= $this->transportCloseTime)){
+					$this->closeTransport();
+				}
+			}
 			$this->dispose();
 			return;
 		}

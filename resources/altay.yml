@@ -114,7 +114,7 @@ network:
     #these are what stops one peer from spending the server's time. Raise the per-address figure
     #above the player count when everyone arrives through one address, such as behind a proxy.
     max-pending-negotiations: 64
-    max-negotiations-per-address: 32
+    max-negotiations-per-address: 8
     #Seconds a player has from sending their offer until the connection is up. Players relayed over
     #TURN or on slow mobile links need longer than players on the local network.
     handshake-timeout: 30
@@ -194,6 +194,10 @@ level-settings:
     seed: ""
     generator: DEFAULT
     generator-settings: ""
+  #Seconds an unused chunk stays loaded before it is unloaded. Players moving back and forth across the edge of their
+  #view need the same chunks again soon, and with auto-save off an unloaded chunk has to be generated from scratch.
+  #At most 2048 unused chunks per world wait out the delay, past that the oldest are unloaded straight away.
+  chunk-unload-delay: 120
 
 education:
   #Show Education Edition items (chemistry, elements, compounds) in the creative inventory and send the chemistry resource packs
@@ -220,7 +224,7 @@ chunk-ticking:
 
 chunk-generation:
   #Max. amount of chunks in the waiting queue to be populated
-  population-queue-size: 32
+  population-queue-size: 128
 
 ticks-per:
   autosave: 6000
@@ -257,6 +261,9 @@ console:
   #Whether to accept commands via the console. If disabled, anything typed on the console will be ignored.
   #Useful to save resources on headless servers where the console is never used (e.g. hosted server, Docker, etc.)
   enable-input: true
+  #Whether to use the built-in line editor for console input: tab completion, input hints and history (up/down arrows).
+  #Only works on Linux and macOS when the server runs in a real terminal, otherwise input is read line by line as usual.
+  line-editor: true
   #Choose whether to enable server stats reporting on the console title.
   #NOTE: The title ticker will be disabled regardless if console colours are not enabled.
   title-tick: true

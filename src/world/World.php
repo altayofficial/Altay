@@ -70,6 +70,7 @@ use pocketmine\lang\KnownTranslationFactory;
 use pocketmine\math\AxisAlignedBB;
 use pocketmine\math\Facing;
 use pocketmine\math\Vector3;
+use pocketmine\nbt\tag\CompoundTag;
 use pocketmine\nbt\tag\IntTag;
 use pocketmine\nbt\tag\StringTag;
 use pocketmine\network\mcpe\convert\TypeConverter;
@@ -105,14 +106,17 @@ use pocketmine\world\generator\executor\SyncGeneratorExecutor;
 use pocketmine\world\generator\GeneratorManager;
 use pocketmine\world\generator\PopulationTask;
 use pocketmine\world\light\BlockLightUpdate;
+use pocketmine\world\light\LightArrayCache;
 use pocketmine\world\light\LightPopulationTask;
 use pocketmine\world\light\SkyLightUpdate;
 use pocketmine\world\particle\BlockBreakParticle;
 use pocketmine\world\particle\Particle;
 use pocketmine\world\sound\BlockPlaceSound;
 use pocketmine\world\sound\Sound;
+use pocketmine\world\utils\PackedBlockOffsets;
 use pocketmine\world\utils\SubChunkExplorer;
 use pocketmine\YmlServerProperties;
+use Symfony\Component\Filesystem\Path;
 use function abs;
 use function array_filter;
 use function array_key_exists;
@@ -127,7 +131,10 @@ use function count;
 use function floor;
 use function get_class;
 use function gettype;
+use function hrtime;
+use function intdiv;
 use function is_a;
+use function is_dir;
 use function is_object;
 use function max;
 use function microtime;
@@ -137,10 +144,15 @@ use function morton2d_encode;
 use function morton3d_decode;
 use function morton3d_encode;
 use function mt_rand;
+use function ord;
+use function pack;
 use function preg_match;
 use function spl_object_id;
+use function strlen;
 use function strtolower;
+use function substr;
 use function trim;
+use function unpack;
 use const M_PI;
 use const PHP_INT_MAX;
 use const PHP_INT_MIN;
@@ -177,6 +189,16 @@ class World implements ChunkManager{
 
 	//TODO: this could probably do with being a lot bigger
 	private const BLOCK_CACHE_SIZE_CAP = 2048;
+
+	public const DEFAULT_CHUNK_UNLOAD_DELAY = 120;
+	/**
+	 * Unused chunks waiting out the unload delay are only kept up to this many. Someone flying or teleporting around
+	 * leaves hundreds of chunks behind every second, and holding all of them for the full delay runs into gigabytes.
+	 */
+	private const MAX_DELAYED_UNLOAD_CHUNKS = 2048;
+
+	/** Time each tick may spend writing chunks left over by an autosave */
+	private const AUTOSAVE_TICK_BUDGET_NS = 4_000_000;
 
 	/**
 	 * @var Player[] entity runtime ID => Player
@@ -285,7 +307,6 @@ class World implements ChunkManager{
 	private float $sunAnglePercentage = 0.0;
 	private int $skyLightReduction = 0;
 
-	private string $folderName;
 	private string $displayName;
 
 	/**
@@ -342,6 +363,15 @@ class World implements ChunkManager{
 	private array $chunkLock = [];
 	private int $maxConcurrentChunkPopulationTasks = 2;
 	/**
+	 * Snapshots the last autosave hasn't written yet and the dirty flags to write them with, see queueAutoSave()
+	 *
+	 * @var mixed[][]
+	 * @phpstan-var array<ChunkPosHash, array{ChunkData, int}>
+	 */
+	private array $autoSaveQueue = [];
+	/** Seconds an unused chunk waits in the unload queue */
+	private int $chunkUnloadDelay = self::DEFAULT_CHUNK_UNLOAD_DELAY;
+	/**
 	 * @var PromiseResolver[] chunkHash => promise
 	 * @phpstan-var array<ChunkPosHash, PromiseResolver<Chunk>>
 	 */
@@ -372,16 +402,65 @@ class World implements ChunkManager{
 	private array $randomTickBlocks = [];
 
 	/**
-	 * Y indexes of the sub chunks whose palette holds anything that ticks randomly, keyed by chunk hash. Picking random
-	 * blocks in an empty sub chunk or one made of stone and ores can never do anything, and underground that's most of
-	 * the loaded world, so we remember which ones matter until the chunk changes.
+	 * Where the randomly ticking blocks are in each sub chunk that has any, keyed by chunk hash and then sub chunk Y.
+	 * Each value packs the block offsets (x << 8 | z << 4 | y) as uint16 little endian, or is null when every block
+	 * of the sub chunk ticks. A random pick then only has to land inside the list instead of reading a block that is
+	 * almost always air, stone or dirt, and since a pick is a uniform 12 bit number either way, the odds of any block
+	 * being ticked stay exactly the same.
 	 *
-	 * @var int[][]
-	 * @phpstan-var array<ChunkPosHash, list<int>>
+	 * @var (string|null)[][]
+	 * @phpstan-var array<ChunkPosHash, array<int, string|null>>
 	 */
 	private array $randomTickableSubChunks = [];
+	/**
+	 * Sub chunks changed since their entry in $randomTickableSubChunks was built, keyed by chunk hash and then Y.
+	 *
+	 * @var true[][]
+	 * @phpstan-var array<ChunkPosHash, array<int, true>>
+	 */
+	private array $staleRandomTickableSubChunks = [];
 
 	public WorldTimings $timings;
+
+	/** Opened the first time it's needed, so worlds that never save don't get a cache written into them */
+	private ?LightArrayCache $lightCache = null;
+	private bool $lightCacheUnavailable = false;
+	/** Only we create it, so once it's known to be missing there's no need to keep asking the filesystem */
+	private bool $lightCacheMissing = false;
+
+	/**
+	 * @var true[]
+	 * @phpstan-var array<ChunkPosHash, true>
+	 */
+	private array $staleLightChunks = [];
+	/**
+	 * Chunks whose blocks changed while their light population task was running. The task works on a copy of the
+	 * terrain from when it was submitted, so its result is thrown away for these.
+	 *
+	 * @var true[]
+	 * @phpstan-var array<ChunkPosHash, true>
+	 */
+	private array $changedDuringLightPopulation = [];
+	/**
+	 * Chunks with block changes that skipped the light update (setBlock() with $update off). Their light can't go in
+	 * the cache, it would outlive the chunk and never get corrected.
+	 *
+	 * @var true[]
+	 * @phpstan-var array<ChunkPosHash, true>
+	 */
+	private array $unlitChangeChunks = [];
+
+	/**
+	 * @var string[]
+	 * @phpstan-var array<ChunkPosHash, string>
+	 */
+	private array $storedTerrain = [];
+
+	/**
+	 * @var true[]
+	 * @phpstan-var array<ChunkPosHash, true>
+	 */
+	private array $droppedLightChunks = [];
 
 	public float $tickRateTime = 0;
 
@@ -504,11 +583,10 @@ class World implements ChunkManager{
 	 */
 	public function __construct(
 		private Server $server,
-		string $name, //TODO: this should be folderName (named arguments BC break)
+		private string $folderName,
 		private WritableWorldProvider $provider,
 		private AsyncPool $workerPool
 	){
-		$this->folderName = $name;
 		$this->worldId = self::$worldIdCounter++;
 
 		$this->displayName = $this->provider->getWorldData()->getName();
@@ -570,6 +648,7 @@ class World implements ChunkManager{
 		}
 		$this->tickedBlocksPerSubchunkPerTick = $cfg->getPropertyInt(YmlServerProperties::CHUNK_TICKING_BLOCKS_PER_SUBCHUNK_PER_TICK, self::DEFAULT_TICKED_BLOCKS_PER_SUBCHUNK_PER_TICK);
 		$this->maxConcurrentChunkPopulationTasks = $cfg->getPropertyInt(YmlServerProperties::CHUNK_GENERATION_POPULATION_QUEUE_SIZE, 2);
+		$this->chunkUnloadDelay = max(0, $cfg->getPropertyInt(YmlServerProperties::LEVEL_SETTINGS_CHUNK_UNLOAD_DELAY, self::DEFAULT_CHUNK_UNLOAD_DELAY));
 
 		$this->initRandomTickBlocksFromConfig($cfg);
 
@@ -675,6 +754,7 @@ class World implements ChunkManager{
 		$this->generatorExecutor->shutdown();
 
 		$this->provider->close();
+		$this->lightCache?->close();
 		$this->blockCache = [];
 		$this->blockCacheSize = 0;
 		$this->blockCollisionBoxCache = [];
@@ -968,6 +1048,7 @@ class World implements ChunkManager{
 		}
 
 		$this->unloadChunks();
+		$this->saveQueuedChunks();
 		if(++$this->providerGarbageCollectionTicker >= 6000){
 			$this->provider->doGarbageCollection();
 			$this->providerGarbageCollectionTicker = 0;
@@ -1006,7 +1087,7 @@ class World implements ChunkManager{
 					continue;
 				}
 			}
-			foreach($this->getNearbyEntities(AxisAlignedBB::one()->offset($x, $y, $z)) as $entity){
+			foreach($this->getNearbyEntities(AxisAlignedBB::one()->offsetCopy($x, $y, $z)) as $entity){
 				$entity->onNearbyBlockChange();
 			}
 			$block->onNearbyBlockChange();
@@ -1213,11 +1294,13 @@ class World implements ChunkManager{
 		}
 		$this->randomTickBlocks[$block->getStateId()] = true;
 		$this->randomTickableSubChunks = [];
+		$this->staleRandomTickableSubChunks = [];
 	}
 
 	public function removeRandomTickedBlock(Block $block) : void{
 		unset($this->randomTickBlocks[$block->getStateId()]);
 		$this->randomTickableSubChunks = [];
+		$this->staleRandomTickableSubChunks = [];
 	}
 
 	/**
@@ -1299,9 +1382,11 @@ class World implements ChunkManager{
 		}
 
 		foreach($this->validTickingChunks as $index => $_){
-			World::getXZ($index, $chunkX, $chunkZ);
-
-			$this->tickChunk($chunkX, $chunkZ);
+			//the chunk may have been unloaded during a previous chunk's update (e.g. during BlockGrowEvent)
+			$chunk = $this->chunks[$index] ?? null;
+			if($chunk !== null){
+				$this->tickChunk($index, $chunk);
+			}
 		}
 	}
 
@@ -1381,23 +1466,41 @@ class World implements ChunkManager{
 				function(array $blockLight, array $skyLight, array $heightMap) use ($chunkX, $chunkZ) : void{
 					/**
 					 * TODO: phpstan can't infer these types yet :(
-					 * @phpstan-var array<int, LightArray> $blockLight
-					 * @phpstan-var array<int, LightArray> $skyLight
-					 * @phpstan-var non-empty-list<int>    $heightMap
+					 * @phpstan-var array<int, LightArray|int> $blockLight
+					 * @phpstan-var array<int, LightArray|int> $skyLight
+					 * @phpstan-var non-empty-list<int>        $heightMap
 					 */
 					if($this->unloaded || ($chunk = $this->getChunk($chunkX, $chunkZ)) === null || $chunk->isLightPopulated() === true){
 						return;
 					}
-					//TODO: calculated light information might not be valid if the terrain changed during light calculation
+					$chunkHash = World::chunkHash($chunkX, $chunkZ);
+					if(isset($this->changedDuringLightPopulation[$chunkHash])){
+						//this was computed for terrain that isn't there anymore, and the light cache would keep it for good
+						unset($this->changedDuringLightPopulation[$chunkHash]);
+						$chunk->setLightPopulated(false);
+						$this->orderLightPopulation($chunkX, $chunkZ);
+						return;
+					}
 
 					$chunk->setHeightMapArray($heightMap);
+					//ints are sub chunks where the light is the same everywhere, see LightPopulationTask
 					foreach($blockLight as $y => $lightArray){
-						$chunk->getSubChunk($y)->setBlockLightArray($lightArray);
+						if($lightArray instanceof LightArray){
+							$chunk->getSubChunk($y)->setBlockLightArray($lightArray);
+						}else{
+							$chunk->getSubChunk($y)->setUniformBlockLight($lightArray);
+						}
 					}
 					foreach($skyLight as $y => $lightArray){
-						$chunk->getSubChunk($y)->setBlockSkyLightArray($lightArray);
+						if($lightArray instanceof LightArray){
+							$chunk->getSubChunk($y)->setBlockSkyLightArray($lightArray);
+						}else{
+							$chunk->getSubChunk($y)->setUniformBlockSkyLight($lightArray);
+						}
 					}
 					$chunk->setLightPopulated(true);
+					$this->staleLightChunks[$chunkHash] = true;
+					unset($this->unlitChangeChunks[$chunkHash]);
 					$this->markTickingChunkForRecheck($chunkX, $chunkZ);
 				}
 			));
@@ -1405,56 +1508,165 @@ class World implements ChunkManager{
 	}
 
 	/**
-	 * @return int[]
-	 * @phpstan-return list<int>
+	 * Packs the offsets of the randomly ticking blocks in the first layer of a sub chunk, see $randomTickableSubChunks.
+	 * Returns "" when nothing there ticks and null when everything does.
 	 */
-	private function findRandomTickableSubChunks(Chunk $chunk) : array{
-		$result = [];
-		foreach($chunk->getSubChunks() as $Y => $subChunk){
-			//random ticks only ever look at the first layer, same as SubChunk::getBlockStateId()
-			$layer = $subChunk->getBlockLayers()[0] ?? null;
-			if($layer === null){
+	private function findRandomTickablePositions(SubChunk $subChunk) : ?string{
+		//random ticks only ever look at the first layer, same as SubChunk::getBlockStateId()
+		$layer = $subChunk->getBlockLayers()[0] ?? null;
+		if($layer === null){
+			return "";
+		}
+		$palette = $layer->getPalette();
+		$wanted = [];
+		foreach($palette as $paletteIndex => $stateId){
+			if(isset($this->randomTickBlocks[$stateId])){
+				$wanted[$paletteIndex] = true;
+			}
+		}
+		if(count($wanted) === 0){
+			return "";
+		}
+		$bitsPerBlock = $layer->getBitsPerBlock();
+		if($bitsPerBlock === 0 || count($wanted) === count($palette)){
+			return null;
+		}
+
+		//ok so we read the word array ourselves: one get() per block costs about as much as the whole decode
+		//words are little endian uint32, each holding floor(32 / bits) entries, block offset order x << 8 | z << 4 | y
+		$blocksPerWord = intdiv(32, $bitsPerBlock);
+		$mask = (1 << $bitsPerBlock) - 1;
+		$zeroWanted = isset($wanted[0]);
+		$positions = "";
+		$offset = 0;
+		$words = unpack("V*", $layer->getWordArray());
+		if($words === false){
+			throw new AssumptionFailedError("unpack() should never fail on a word array");
+		}
+		foreach($words as $word){
+			if($word === 0 && !$zeroWanted){
+				$offset += $blocksPerWord;
 				continue;
 			}
-			foreach($layer->getPalette() as $stateId){
-				if(isset($this->randomTickBlocks[$stateId])){
-					$result[] = $Y;
-					break;
+			for($i = 0; $i < $blocksPerWord; ++$i, ++$offset){
+				if(isset($wanted[$word & $mask])){
+					$positions .= pack("v", $offset);
+				}
+				$word >>= $bitsPerBlock;
+			}
+		}
+		//yeah, the last word can carry padding past the 4096th block when the bits don't divide 32
+		while(($length = strlen($positions)) !== 0 && (ord($positions[$length - 2]) | (ord($positions[$length - 1]) << 8)) >= SubChunk::EDGE_LENGTH ** 3){
+			$positions = substr($positions, 0, -2);
+		}
+		return $positions;
+	}
+
+	/**
+	 * Keeps the random tick positions of a sub chunk in sync with a single block change, so that grass spreading or
+	 * someone digging doesn't cost a rescan of the whole sub chunk on the next tick.
+	 *
+	 * @phpstan-param ChunkPosHash $chunkHash
+	 */
+	private function updateRandomTickablePosition(int $chunkHash, Chunk $chunk, int $localX, int $y, int $localZ, int $oldStateId) : void{
+		$wasTicking = isset($this->randomTickBlocks[$oldStateId]);
+		if($wasTicking === isset($this->randomTickBlocks[$chunk->getBlockStateId($localX, $y, $localZ)])){
+			return;
+		}
+		$subY = $y >> SubChunk::COORD_BIT_SIZE;
+		if(isset($this->staleRandomTickableSubChunks[$chunkHash][$subY])){
+			return;
+		}
+		//?? would treat null the same as a missing entry, but null means the whole sub chunk ticks
+		$positions = array_key_exists($subY, $this->randomTickableSubChunks[$chunkHash]) ? $this->randomTickableSubChunks[$chunkHash][$subY] : "";
+		if($positions === null){
+			//every block used to tick, the scan will figure out what's left
+			$this->staleRandomTickableSubChunks[$chunkHash][$subY] = true;
+			return;
+		}
+		$offset = ($localX << 8) | ($localZ << 4) | ($y & SubChunk::COORD_MASK);
+		$positions = $wasTicking ? PackedBlockOffsets::remove($positions, $offset) : PackedBlockOffsets::add($positions, $offset);
+		if($positions === ""){
+			unset($this->randomTickableSubChunks[$chunkHash][$subY]);
+		}else{
+			$this->randomTickableSubChunks[$chunkHash][$subY] = $positions;
+		}
+	}
+
+	/**
+	 * Brings the random tick positions of a chunk up to date, rescanning only the sub chunks that changed.
+	 *
+	 * @return (string|null)[]
+	 * @phpstan-return array<int, string|null>
+	 */
+	private function refreshRandomTickablePositions(int $chunkHash, Chunk $chunk) : array{
+		$result = $this->randomTickableSubChunks[$chunkHash] ?? null;
+		if($result === null){
+			$result = [];
+			foreach($chunk->getSubChunks() as $Y => $subChunk){
+				$positions = $this->findRandomTickablePositions($subChunk);
+				if($positions !== ""){
+					$result[$Y] = $positions;
+				}
+			}
+		}else{
+			foreach($this->staleRandomTickableSubChunks[$chunkHash] ?? [] as $Y => $_){
+				$positions = $this->findRandomTickablePositions($chunk->getSubChunk($Y));
+				if($positions !== ""){
+					$result[$Y] = $positions;
+				}else{
+					unset($result[$Y]);
 				}
 			}
 		}
-		return $result;
+		unset($this->staleRandomTickableSubChunks[$chunkHash]);
+		return $this->randomTickableSubChunks[$chunkHash] = $result;
 	}
 
-	private function tickChunk(int $chunkX, int $chunkZ) : void{
-		$chunk = $this->getChunk($chunkX, $chunkZ);
-		if($chunk === null){
-			//the chunk may have been unloaded during a previous chunk's update (e.g. during BlockGrowEvent)
-			return;
-		}
-		foreach($this->getChunkEntities($chunkX, $chunkZ) as $entity){
+	private function tickChunk(int $chunkHash, Chunk $chunk) : void{
+		foreach($this->entitiesByChunk[$chunkHash] ?? [] as $entity){
 			$entity->onRandomUpdate();
 		}
 
+		$tickable = isset($this->staleRandomTickableSubChunks[$chunkHash]) ?
+			$this->refreshRandomTickablePositions($chunkHash, $chunk) :
+			$this->randomTickableSubChunks[$chunkHash] ?? $this->refreshRandomTickablePositions($chunkHash, $chunk);
+		if(count($tickable) === 0){
+			return;
+		}
+
+		World::getXZ($chunkHash, $chunkX, $chunkZ);
+		$baseX = $chunkX << Chunk::COORD_BIT_SIZE;
+		$baseZ = $chunkZ << Chunk::COORD_BIT_SIZE;
 		$blockFactory = $this->blockStateRegistry;
-		foreach($this->randomTickableSubChunks[World::chunkHash($chunkX, $chunkZ)] ??= $this->findRandomTickableSubChunks($chunk) as $Y){
-			$subChunk = $chunk->getSubChunk($Y);
+		foreach($tickable as $Y => $positions){
+			$count = $positions === null ? SubChunk::EDGE_LENGTH ** 3 : strlen($positions) >> 1;
+			$subChunk = null;
 			$k = 0;
 			for($i = 0; $i < $this->tickedBlocksPerSubchunkPerTick; ++$i){
 				if(($i % 5) === 0){
 					//60 bits will be used by 5 blocks (12 bits each)
 					$k = mt_rand(0, (1 << 60) - 1);
 				}
-				$x = $k & SubChunk::COORD_MASK;
-				$y = ($k >> SubChunk::COORD_BIT_SIZE) & SubChunk::COORD_MASK;
-				$z = ($k >> (SubChunk::COORD_BIT_SIZE * 2)) & SubChunk::COORD_MASK;
-				$k >>= (SubChunk::COORD_BIT_SIZE * 3);
+				//a uniform pick out of all 4096 blocks, where only the first $count slots hold a ticking block
+				$offset = $k & 0xfff;
+				$k >>= 12;
+				if($offset >= $count){
+					continue;
+				}
+				if($positions !== null){
+					$offset = ord($positions[$offset << 1]) | (ord($positions[($offset << 1) | 1]) << 8);
+				}
+				$x = $offset >> 8;
+				$z = ($offset >> 4) & SubChunk::COORD_MASK;
+				$y = $offset & SubChunk::COORD_MASK;
 
+				//still check the state, an earlier tick in this chunk may have changed the block since the scan
+				$subChunk ??= $chunk->getSubChunk($Y);
 				$state = $subChunk->getBlockStateId($x, $y, $z);
-
 				if(isset($this->randomTickBlocks[$state])){
 					$block = $blockFactory->fromStateId($state);
-					$block->position($this, $chunkX * Chunk::EDGE_LENGTH + $x, ($Y << SubChunk::COORD_BIT_SIZE) + $y, $chunkZ * Chunk::EDGE_LENGTH + $z);
+					$block->position($this, $baseX + $x, ($Y << SubChunk::COORD_BIT_SIZE) + $y, $baseZ + $z);
 					$block->onRandomTick();
 				}
 			}
@@ -1492,17 +1704,226 @@ class World implements ChunkManager{
 		$this->timings->syncChunkSave->startTiming();
 		try{
 			foreach($this->chunks as $chunkHash => $chunk){
-				self::getXZ($chunkHash, $chunkX, $chunkZ);
-				$this->provider->saveChunk($chunkX, $chunkZ, new ChunkData(
-					$chunk->getSubChunks(),
-					$chunk->isPopulated(),
-					array_map(fn(Entity $e) => $e->saveNBT(), array_values(array_filter($this->getChunkEntities($chunkX, $chunkZ), fn(Entity $e) => $e->canSaveWithChunk()))),
-					array_map(fn(Tile $t) => $t->saveNBT(), array_values($chunk->getTiles())),
-				), $this->getChunkSaveDirtyFlags($chunkHash, $chunk));
-				$chunk->clearTerrainDirtyFlags();
+				$this->writeChunk($chunkHash, $chunk);
 			}
 		}finally{
 			$this->timings->syncChunkSave->stopTiming();
+		}
+	}
+
+	/**
+	 * Takes a snapshot of every loaded chunk right away, along with the world data, but leaves writing the chunks to
+	 * the next ticks, a few milliseconds' worth per tick. Writing every chunk in one go freezes a busy server for
+	 * seconds. Since what gets written is the state at the time of the call, players saved at the same time still
+	 * match the chunks around them.
+	 *
+	 * @internal
+	 */
+	public function queueAutoSave() : bool{
+		if(!$this->getAutoSave()){
+			return false;
+		}
+
+		(new WorldSaveEvent($this))->call();
+
+		$this->provider->getWorldData()->setTime($this->time);
+		$this->provider->getWorldData()->save();
+		foreach($this->chunks as $chunkHash => $chunk){
+			//a snapshot from the last autosave may not have been written yet, it still needs whatever it was carrying
+			$dirtyFlags = $this->getChunkSaveDirtyFlags($chunkHash, $chunk) | ($this->autoSaveQueue[$chunkHash][1] ?? 0);
+			$this->autoSaveQueue[$chunkHash] = [
+				new ChunkData(
+					($dirtyFlags & (Chunk::DIRTY_FLAG_BLOCKS | Chunk::DIRTY_FLAG_BIOMES)) !== 0 ? self::copySubChunkTerrain($chunk) : [],
+					$chunk->isPopulated(),
+					$this->saveChunkEntities($chunkHash),
+					array_map(fn(Tile $t) => $t->saveNBT(), array_values($chunk->getTiles()))
+				),
+				$dirtyFlags
+			];
+			//anything changed from here on is for the next save
+			$chunk->clearTerrainDirtyFlags();
+		}
+
+		return true;
+	}
+
+	/**
+	 * @return SubChunk[]
+	 * @phpstan-return array<int, SubChunk>
+	 */
+	private static function copySubChunkTerrain(Chunk $chunk) : array{
+		//light isn't saved to the world, no point copying it
+		return array_map(function(SubChunk $subChunk) : SubChunk{
+			$layer0 = $subChunk->getBlockLayer0();
+			$layer1 = $subChunk->getBlockLayer1();
+			return new SubChunk(
+				$subChunk->getEmptyBlockId(),
+				$layer0 !== null ? clone $layer0 : null,
+				$layer1 !== null ? clone $layer1 : null,
+				clone $subChunk->getBiomeArray()
+			);
+		}, $chunk->getSubChunks());
+	}
+
+	/**
+	 * @phpstan-param ChunkPosHash $chunkHash
+	 * @return CompoundTag[]
+	 * @phpstan-return list<CompoundTag>
+	 */
+	private function saveChunkEntities(int $chunkHash) : array{
+		return array_map(fn(Entity $e) => $e->saveNBT(), array_values(array_filter($this->entitiesByChunk[$chunkHash] ?? [], fn(Entity $e) => $e->canSaveWithChunk() && !$e->isFlaggedForDespawn())));
+	}
+
+	private function saveQueuedChunks() : void{
+		if(count($this->autoSaveQueue) === 0){
+			return;
+		}
+		$this->timings->syncChunkSave->startTiming();
+		try{
+			$deadline = hrtime(true) + self::AUTOSAVE_TICK_BUDGET_NS;
+			//no autosave check here, these snapshots are from when it was still on, same as if they'd been written then
+			foreach($this->autoSaveQueue as $chunkHash => $_){
+				$this->writeQueuedChunk($chunkHash);
+				if(hrtime(true) >= $deadline){
+					break;
+				}
+			}
+		}finally{
+			$this->timings->syncChunkSave->stopTiming();
+		}
+	}
+
+	/**
+	 * @phpstan-param ChunkPosHash $chunkHash
+	 */
+	private function writeQueuedChunk(int $chunkHash) : void{
+		if(!isset($this->autoSaveQueue[$chunkHash])){
+			return;
+		}
+		[$chunkData, $dirtyFlags] = $this->autoSaveQueue[$chunkHash];
+		unset($this->autoSaveQueue[$chunkHash]);
+
+		self::getXZ($chunkHash, $chunkX, $chunkZ);
+		$this->provider->saveChunk($chunkX, $chunkZ, $chunkData, $dirtyFlags);
+
+		//the light we have now only matches what was written if the blocks haven't changed since the snapshot
+		$chunk = $this->chunks[$chunkHash] ?? null;
+		if($chunk !== null && !$chunk->getTerrainDirtyFlag(Chunk::DIRTY_FLAG_BLOCKS)){
+			$terrainChanged = ($dirtyFlags & Chunk::DIRTY_FLAG_BLOCKS) !== 0;
+			$this->saveChunkLight($chunkHash, $chunkX, $chunkZ, $chunk, $terrainChanged, $terrainChanged ? $chunkData->getSubChunks() : $chunk->getSubChunks());
+		}
+	}
+
+	/**
+	 * @phpstan-param ChunkPosHash $chunkHash
+	 */
+	private function writeChunk(int $chunkHash, Chunk $chunk) : void{
+		self::getXZ($chunkHash, $chunkX, $chunkZ);
+		//this supersedes any snapshot still waiting, but it has to carry what the snapshot was going to write
+		$dirtyFlags = $this->getChunkSaveDirtyFlags($chunkHash, $chunk) | ($this->autoSaveQueue[$chunkHash][1] ?? 0);
+		unset($this->autoSaveQueue[$chunkHash]);
+		$this->provider->saveChunk($chunkX, $chunkZ, new ChunkData(
+			$chunk->getSubChunks(),
+			$chunk->isPopulated(),
+			$this->saveChunkEntities($chunkHash),
+			array_map(fn(Tile $t) => $t->saveNBT(), array_values($chunk->getTiles())),
+		), $dirtyFlags);
+		$this->saveChunkLight($chunkHash, $chunkX, $chunkZ, $chunk, ($dirtyFlags & Chunk::DIRTY_FLAG_BLOCKS) !== 0, $chunk->getSubChunks());
+		$chunk->clearTerrainDirtyFlags();
+	}
+
+	/**
+	 * @param SubChunk[] $savedSubChunks the terrain as it was just written to the world
+	 * @phpstan-param array<int, SubChunk> $savedSubChunks
+	 */
+	private function saveChunkLight(int $chunkHash, int $chunkX, int $chunkZ, Chunk $chunk, bool $terrainChanged, array $savedSubChunks) : void{
+		$lightCache = $this->getLightCache(true);
+		if($lightCache === null){
+			return;
+		}
+		$this->timings->syncChunkSaveLight->startTiming();
+		try{
+			if(isset($this->unlitChangeChunks[$chunkHash])){
+				$lightCache->drop($chunkX, $chunkZ);
+				unset($this->storedTerrain[$chunkHash], $this->staleLightChunks[$chunkHash]);
+				return;
+			}
+			if($terrainChanged || !isset($this->storedTerrain[$chunkHash])){
+				$this->storedTerrain[$chunkHash] = LightArrayCache::fingerprintSubChunks($savedSubChunks);
+			}elseif(!isset($this->staleLightChunks[$chunkHash]) && ($lightCache->has($chunkX, $chunkZ) || $chunk->isLightPopulated() !== true)){
+				return;
+			}
+			//block changes only queue light work and it runs at the end of the tick, which may be after this. storing
+			//now would keep the old light and clear the stale flag, so nothing would ever correct it
+			$this->executeQueuedLightUpdates();
+			$lightCache->store($chunkX, $chunkZ, $chunk, $this->storedTerrain[$chunkHash]);
+			unset($this->staleLightChunks[$chunkHash], $this->droppedLightChunks[$chunkHash]);
+		}finally{
+			$this->timings->syncChunkSaveLight->stopTiming();
+		}
+	}
+
+	/**
+	 * Returns the light cache, opening it if needed. Without $create, a cache that doesn't exist on disk yet stays that
+	 * way, there's nothing in it to read or drop anyway.
+	 */
+	private function getLightCache(bool $create) : ?LightArrayCache{
+		if($this->lightCache !== null || $this->lightCacheUnavailable){
+			return $this->lightCache;
+		}
+		if(!$create && $this->lightCacheMissing){
+			return null;
+		}
+		$path = Path::join($this->provider->getPath(), "light_cache");
+		if(!$create && !is_dir($path)){
+			$this->lightCacheMissing = true;
+			return null;
+		}
+		$this->lightCache = LightArrayCache::open($path, $this->logger);
+		$this->lightCacheUnavailable = $this->lightCache === null;
+		return $this->lightCache;
+	}
+
+	/**
+	 * Something else changed this chunk's terrain since its light was cached, like an editor working on the world
+	 * while the server was off. The neighbours' cached light may still carry light from the old terrain, and since
+	 * their own terrain didn't change, nothing else would catch it.
+	 */
+	private function relightAroundChangedTerrain(int $chunkX, int $chunkZ) : void{
+		$this->invalidateLightCacheAround($chunkX, $chunkZ);
+		for($x = $chunkX - 1; $x <= $chunkX + 1; ++$x){
+			for($z = $chunkZ - 1; $z <= $chunkZ + 1; ++$z){
+				$chunkHash = World::chunkHash($x, $z);
+				$chunk = $this->chunks[$chunkHash] ?? null;
+				if($chunk === null || ($x === $chunkX && $z === $chunkZ)){
+					continue;
+				}
+				$this->getLightCache(false)?->drop($x, $z);
+				unset($this->staleLightChunks[$chunkHash]);
+				//a population task in flight only looks at the neighbour's own terrain, it's fine
+				if($chunk->isLightPopulated() === true){
+					$chunk->setLightPopulated(false);
+					$this->orderLightPopulation($x, $z);
+				}
+			}
+		}
+	}
+
+	private function invalidateLightCacheAround(int $chunkX, int $chunkZ) : void{
+		$lightCache = $this->getLightCache(false);
+		if($lightCache === null){
+			return;
+		}
+		for($x = $chunkX - 1; $x <= $chunkX + 1; ++$x){
+			for($z = $chunkZ - 1; $z <= $chunkZ + 1; ++$z){
+				$chunkHash = World::chunkHash($x, $z);
+				if(isset($this->chunks[$chunkHash])){
+					$this->staleLightChunks[$chunkHash] = true;
+				}elseif(!isset($this->droppedLightChunks[$chunkHash])){
+					$lightCache->drop($x, $z);
+					$this->droppedLightChunks[$chunkHash] = true;
+				}
+			}
 		}
 	}
 
@@ -1546,27 +1967,16 @@ class World implements ChunkManager{
 	}
 
 	/**
-	 * Identical to {@link World::notifyNeighbourBlockUpdate()}, but without the Vector3 requirement. We don't want or
-	 * need Vector3 in the places where this is called.
+	 * Notify the blocks at and around the position that the block at the position may have changed.
+	 * This will cause onNearbyBlockChange() to be called for these blocks.
 	 *
-	 * TODO: make this the primary method in PM6
+	 * @see Block::onNearbyBlockChange()
 	 */
-	private function internalNotifyNeighbourBlockUpdate(int $x, int $y, int $z) : void{
+	public function notifyNeighbourBlockUpdate(int $x, int $y, int $z) : void{
 		$this->tryAddToNeighbourUpdateQueue($x, $y, $z);
 		foreach(Facing::OFFSET as [$dx, $dy, $dz]){
 			$this->tryAddToNeighbourUpdateQueue($x + $dx, $y + $dy, $z + $dz);
 		}
-	}
-
-	/**
-	 * Notify the blocks at and around the position that the block at the position may have changed.
-	 * This will cause onNearbyBlockChange() to be called for these blocks.
-	 * TODO: Accept plain integers in PM6 - the Vector3 requirement is an unnecessary inconvenience
-	 *
-	 * @see Block::onNearbyBlockChange()
-	 */
-	public function notifyNeighbourBlockUpdate(Vector3 $pos) : void{
-		$this->internalNotifyNeighbourBlockUpdate($pos->getFloorX(), $pos->getFloorY(), $pos->getFloorZ());
 	}
 
 	/**
@@ -1608,6 +2018,11 @@ class World implements ChunkManager{
 					if($subChunkY !== ($y >> SubChunk::COORD_BIT_SIZE)){
 						$subChunkY = $y >> SubChunk::COORD_BIT_SIZE;
 						$subChunk = $chunk->getSubChunk($subChunkY);
+						if($subChunk->isEmptyFast()){
+							//nothing but air in here (isEmptyFast() can only be wrong the other way), so jump to its top
+							$y = ($subChunkY << SubChunk::COORD_BIT_SIZE) | SubChunk::COORD_MASK;
+							continue;
+						}
 					}
 					$stateCollisionInfo = $collisionInfo[$subChunk->getBlockStateId($localX, $y & SubChunk::COORD_MASK, $localZ)];
 					if($stateCollisionInfo === RuntimeBlockStateRegistry::COLLISION_NONE){
@@ -1671,7 +2086,7 @@ class World implements ChunkManager{
 		$stateCollisionInfo = $this->getBlockCollisionInfo($x, $y, $z, $collisionInfo);
 		$boxes = match($stateCollisionInfo){
 			RuntimeBlockStateRegistry::COLLISION_NONE => [],
-			RuntimeBlockStateRegistry::COLLISION_CUBE => [AxisAlignedBB::one()->offset($x, $y, $z)],
+			RuntimeBlockStateRegistry::COLLISION_CUBE => [AxisAlignedBB::one()->offsetCopy($x, $y, $z)],
 			default => $this->getBlockAt($x, $y, $z)->getCollisionBoxes()
 		};
 
@@ -1685,7 +2100,7 @@ class World implements ChunkManager{
 				$stateCollisionInfo = $this->getBlockCollisionInfo($offsetX, $offsetY, $offsetZ, $collisionInfo);
 				if($stateCollisionInfo === RuntimeBlockStateRegistry::COLLISION_MAY_OVERFLOW){
 					//avoid allocating this unless it's needed
-					$cellBB ??= AxisAlignedBB::one()->offset($x, $y, $z);
+					$cellBB ??= AxisAlignedBB::one()->offsetCopy($x, $y, $z);
 					$extraBoxes = $this->getBlockAt($offsetX, $offsetY, $offsetZ)->getCollisionBoxes();
 					foreach($extraBoxes as $extraBox){
 						if($extraBox->intersectsWith($cellBB)){
@@ -1729,25 +2144,6 @@ class World implements ChunkManager{
 						}
 					}
 				}
-			}
-		}
-
-		return $collides;
-	}
-
-	/**
-	 * @deprecated Use {@link World::getBlockCollisionBoxes()} instead (alongside {@link World::getCollidingEntities()}
-	 * if entity collision boxes are also required).
-	 *
-	 * @return AxisAlignedBB[]
-	 * @phpstan-return list<AxisAlignedBB>
-	 */
-	public function getCollisionBoxes(Entity $entity, AxisAlignedBB $bb, bool $entities = true) : array{
-		$collides = $this->getBlockCollisionBoxes($bb);
-
-		if($entities){
-			foreach($this->getCollidingEntities($bb->expandedCopy(0.25, 0.25, 0.25), $entity) as $ent){
-				$collides[] = clone $ent->boundingBox;
 			}
 		}
 
@@ -1881,7 +2277,7 @@ class World implements ChunkManager{
 			return $y >= self::Y_MAX ? 15 : 0;
 		}
 		if(($chunk = $this->getChunk($x >> Chunk::COORD_BIT_SIZE, $z >> Chunk::COORD_BIT_SIZE)) !== null && $chunk->isLightPopulated() === true){
-			return $chunk->getSubChunk($y >> Chunk::COORD_BIT_SIZE)->getBlockSkyLightArray()->get($x & SubChunk::COORD_MASK, $y & SubChunk::COORD_MASK, $z & SubChunk::COORD_MASK);
+			return $chunk->getSubChunk($y >> Chunk::COORD_BIT_SIZE)->getBlockSkyLightAt($x & SubChunk::COORD_MASK, $y & SubChunk::COORD_MASK, $z & SubChunk::COORD_MASK);
 		}
 		return 0; //TODO: this should probably throw instead (light not calculated yet)
 	}
@@ -1906,13 +2302,20 @@ class World implements ChunkManager{
 			return 0;
 		}
 		if(($chunk = $this->getChunk($x >> Chunk::COORD_BIT_SIZE, $z >> Chunk::COORD_BIT_SIZE)) !== null && $chunk->isLightPopulated() === true){
-			return $chunk->getSubChunk($y >> Chunk::COORD_BIT_SIZE)->getBlockLightArray()->get($x & SubChunk::COORD_MASK, $y & SubChunk::COORD_MASK, $z & SubChunk::COORD_MASK);
+			return $chunk->getSubChunk($y >> Chunk::COORD_BIT_SIZE)->getBlockLightAt($x & SubChunk::COORD_MASK, $y & SubChunk::COORD_MASK, $z & SubChunk::COORD_MASK);
 		}
 		return 0; //TODO: this should probably throw instead (light not calculated yet)
 	}
 
 	public function updateAllLight(int $x, int $y, int $z) : void{
-		if(($chunk = $this->getChunk($x >> Chunk::COORD_BIT_SIZE, $z >> Chunk::COORD_BIT_SIZE)) === null || $chunk->isLightPopulated() !== true){
+		if(($chunk = $this->getChunk($x >> Chunk::COORD_BIT_SIZE, $z >> Chunk::COORD_BIT_SIZE)) === null){
+			return;
+		}
+		$lightPopulated = $chunk->isLightPopulated();
+		if($lightPopulated !== true){
+			if($lightPopulated === null){
+				$this->changedDuringLightPopulation[World::chunkHash($x >> Chunk::COORD_BIT_SIZE, $z >> Chunk::COORD_BIT_SIZE)] = true;
+			}
 			return;
 		}
 
@@ -2116,7 +2519,7 @@ class World implements ChunkManager{
 		}
 		$chunkX = $x >> Chunk::COORD_BIT_SIZE;
 		$chunkZ = $z >> Chunk::COORD_BIT_SIZE;
-		if($this->loadChunk($chunkX, $chunkZ) === null){ //current expected behaviour is to try to load the terrain synchronously
+		if(($chunk = $this->loadChunk($chunkX, $chunkZ)) === null){ //current expected behaviour is to try to load the terrain synchronously
 			throw new WorldException("Cannot set a block in un-generated terrain");
 		}
 
@@ -2135,6 +2538,9 @@ class World implements ChunkManager{
 
 		$block = clone $block;
 
+		$localX = $x & Chunk::COORD_MASK;
+		$localZ = $z & Chunk::COORD_MASK;
+		$oldStateId = $chunk->getBlockStateId($localX, $y, $localZ);
 		$block->position($this, $x, $y, $z);
 		$block->writeStateToWorld();
 		$pos = new Vector3($x, $y, $z);
@@ -2145,7 +2551,9 @@ class World implements ChunkManager{
 		unset($this->blockCache[$chunkHash][$relativeBlockHash]);
 		$this->blockCacheSize--;
 		unset($this->blockCollisionBoxCache[$chunkHash][$relativeBlockHash]);
-		unset($this->randomTickableSubChunks[$chunkHash]);
+		if(isset($this->randomTickableSubChunks[$chunkHash])){
+			$this->updateRandomTickablePosition($chunkHash, $chunk, $localX, $y, $localZ, $oldStateId);
+		}
 		//blocks like fences have collision boxes that reach into neighbouring blocks, so we need to invalidate the
 		//caches for those blocks as well. Nothing to do when nobody has asked for collision boxes yet, which is the
 		//common case for bulk edits away from players
@@ -2161,6 +2569,7 @@ class World implements ChunkManager{
 			$this->changedBlocks[$chunkHash] = [];
 		}
 		$this->changedBlocks[$chunkHash][$relativeBlockHash] = $pos;
+		$this->invalidateLightCacheAround($chunkX, $chunkZ);
 
 		foreach($this->getChunkListeners($chunkX, $chunkZ) as $listener){
 			$listener->onBlockChanged($pos);
@@ -2168,7 +2577,25 @@ class World implements ChunkManager{
 
 		if($update){
 			$this->updateAllLight($x, $y, $z);
-			$this->internalNotifyNeighbourBlockUpdate($x, $y, $z);
+			$this->notifyNeighbourBlockUpdate($x, $y, $z);
+		}elseif(
+			$this->blockStateRegistry->light[$oldStateId] !== $this->blockStateRegistry->light[$stateId] ||
+			$this->blockStateRegistry->lightFilter[$oldStateId] !== $this->blockStateRegistry->lightFilter[$stateId] ||
+			isset($this->blockStateRegistry->blocksDirectSkyLight[$oldStateId]) !== isset($this->blockStateRegistry->blocksDirectSkyLight[$stateId])
+		){
+			//no light update for this one, so the light we have is wrong until the chunk is lit from scratch again
+			if($chunk->isLightPopulated() !== true){
+				$this->changedDuringLightPopulation[$chunkHash] = true;
+			}
+			//light crosses chunk borders, so the neighbours' light may be off now as well
+			for($cx = $chunkX - 1; $cx <= $chunkX + 1; ++$cx){
+				for($cz = $chunkZ - 1; $cz <= $chunkZ + 1; ++$cz){
+					$sideHash = World::chunkHash($cx, $cz);
+					if(isset($this->chunks[$sideHash])){
+						$this->unlitChangeChunks[$sideHash] = true;
+					}
+				}
+			}
 		}
 
 		$this->timings->setBlock->stopTiming();
@@ -2323,7 +2750,7 @@ class World implements ChunkManager{
 	 * @param bool        $playSound      Whether to play a block-place sound if the block was placed successfully.
 	 * @param Item[]      &$returnedItems Items to be added to the target's inventory (or dropped if the inventory is full)
 	 */
-	public function useItemOn(Vector3 $vector, Item &$item, int $face, ?Vector3 $clickVector = null, ?Player $player = null, bool $playSound = false, array &$returnedItems = []) : bool{
+	public function useItemOn(Vector3 $vector, Item &$item, Facing $face, ?Vector3 $clickVector = null, ?Player $player = null, bool $playSound = false, array &$returnedItems = []) : bool{
 		$blockClicked = $this->getBlock($vector);
 		$blockReplace = $blockClicked->getSide($face);
 
@@ -2712,6 +3139,14 @@ class World implements ChunkManager{
 	}
 
 	public function setChunk(int $chunkX, int $chunkZ, Chunk $chunk) : void{
+		$this->setChunkInternal($chunkX, $chunkZ, $chunk, false);
+	}
+
+	/**
+	 * @param bool $keepSerializedTerrain only for chunks fresh out of a PopulationTask. Anyone else may have edited the
+	 *                                    sub chunks directly, which the cached serialization can't see
+	 */
+	private function setChunkInternal(int $chunkX, int $chunkZ, Chunk $chunk, bool $keepSerializedTerrain) : void{
 		foreach($chunk->getSubChunks() as $subChunk){
 			foreach($subChunk->getBlockLayers() as $blockLayer){
 				foreach($blockLayer->getPalette() as $blockStateId){
@@ -2754,14 +3189,21 @@ class World implements ChunkManager{
 		}
 
 		$this->chunks[$chunkHash] = $chunk;
+		$this->invalidateLightCacheAround($chunkX, $chunkZ);
+		unset($this->changedDuringLightPopulation[$chunkHash], $this->unlitChangeChunks[$chunkHash]);
 		unset($this->knownUngeneratedChunks[$chunkHash]);
-		unset($this->randomTickableSubChunks[$chunkHash]);
+		unset($this->randomTickableSubChunks[$chunkHash], $this->staleRandomTickableSubChunks[$chunkHash]);
 
 		$this->blockCacheSize -= count($this->blockCache[$chunkHash] ?? []);
 		unset($this->blockCache[$chunkHash]);
 		unset($this->blockCollisionBoxCache[$chunkHash]);
 		unset($this->changedBlocks[$chunkHash]);
+		$serializedTerrain = $chunk->getSerializedTerrain();
 		$chunk->setTerrainDirty();
+		if($keepSerializedTerrain){
+			//this is only about saving, the worker just handed us exactly this terrain
+			$chunk->setSerializedTerrain($serializedTerrain);
+		}
 		$this->markTickingChunkForRecheck($chunkX, $chunkZ); //this replacement chunk may not meet the conditions for ticking
 		$this->deriveLegacyBlockStatesAround($chunkX, $chunkZ);
 
@@ -3054,6 +3496,22 @@ class World implements ChunkManager{
 		}else{
 			$this->logger->debug("Chunk $x $z has been upgraded, will be saved at the next autosave opportunity");
 		}
+
+		$lightCache = $this->getLightCache(false);
+		if($lightCache !== null){
+			$this->timings->syncChunkLoadLight->startTiming();
+			try{
+				$this->storedTerrain[$chunkHash] = LightArrayCache::fingerprint($chunk);
+				$rejected = false;
+				$lightCache->restore($x, $z, $chunk, $this->storedTerrain[$chunkHash], $rejected);
+				if($rejected){
+					$this->relightAroundChangedTerrain($x, $z);
+				}
+			}finally{
+				$this->timings->syncChunkLoadLight->stopTiming();
+			}
+		}
+		unset($this->droppedLightChunks[$chunkHash]);
 		$this->chunks[$chunkHash] = $chunk;
 
 		$this->blockCacheSize -= count($this->blockCache[$chunkHash] ?? []);
@@ -3129,7 +3587,7 @@ class World implements ChunkManager{
 		}
 
 		foreach(Facing::HORIZONTAL as $facing){
-			[$offsetX, $_, $offsetZ] = Facing::OFFSET[$facing];
+			[$offsetX, $_, $offsetZ] = Facing::OFFSET[$facing->value];
 			if(!isset($this->chunks[World::chunkHash($chunkX + $offsetX, $chunkZ + $offsetZ)])){
 				return;
 			}
@@ -3268,7 +3726,10 @@ class World implements ChunkManager{
 	}
 
 	private function queueUnloadChunk(int $x, int $z) : void{
-		$this->unloadQueue[World::chunkHash($x, $z)] = microtime(true);
+		$chunkHash = World::chunkHash($x, $z);
+		//unset first so it goes to the back, unloadChunks() needs the queue ordered by time
+		unset($this->unloadQueue[$chunkHash]);
+		$this->unloadQueue[$chunkHash] = microtime(true);
 	}
 
 	public function unloadChunkRequest(int $x, int $z, bool $safe = true) : bool{
@@ -3311,18 +3772,16 @@ class World implements ChunkManager{
 				}
 			}
 
-			if($trySave && $this->getAutoSave()){
-				$this->timings->syncChunkSave->startTiming();
-				try{
-					$this->provider->saveChunk($x, $z, new ChunkData(
-						$chunk->getSubChunks(),
-						$chunk->isPopulated(),
-						array_map(fn(Entity $e) => $e->saveNBT(), array_values(array_filter($this->getChunkEntities($x, $z), fn(Entity $e) => $e->canSaveWithChunk()))),
-						array_map(fn(Tile $t) => $t->saveNBT(), array_values($chunk->getTiles())),
-					), $this->getChunkSaveDirtyFlags($chunkHash, $chunk));
-				}finally{
-					$this->timings->syncChunkSave->stopTiming();
+			$this->timings->syncChunkSave->startTiming();
+			try{
+				if($trySave && $this->getAutoSave()){
+					$this->writeChunk($chunkHash, $chunk);
+				}else{
+					//an autosave already promised to write this one
+					$this->writeQueuedChunk($chunkHash);
 				}
+			}finally{
+				$this->timings->syncChunkSave->stopTiming();
 			}
 
 			foreach($this->getChunkListeners($x, $z) as $listener){
@@ -3337,11 +3796,19 @@ class World implements ChunkManager{
 			}
 
 			$chunk->onUnload();
+			if(isset($this->staleLightChunks[$chunkHash]) || isset($this->unlitChangeChunks[$chunkHash])){
+				//nothing stored it just now, and what the cache has was lit for neighbours that have changed since
+				$this->getLightCache(false)?->drop($x, $z);
+			}else{
+				$this->lightCache?->forget($x, $z);
+			}
 		}
+		unset($this->staleLightChunks[$chunkHash], $this->storedTerrain[$chunkHash]);
+		unset($this->changedDuringLightPopulation[$chunkHash], $this->unlitChangeChunks[$chunkHash]);
 
-		unset($this->chunks[$chunkHash]);
+		unset($this->chunks[$chunkHash], $this->autoSaveQueue[$chunkHash]);
 		unset($this->legacyDerivedStateChunks[$chunkHash]);
-		unset($this->randomTickableSubChunks[$chunkHash]);
+		unset($this->randomTickableSubChunks[$chunkHash], $this->staleRandomTickableSubChunks[$chunkHash]);
 		$this->blockCacheSize -= count($this->blockCache[$chunkHash] ?? []);
 		unset($this->blockCache[$chunkHash]);
 		unset($this->blockCollisionBoxCache[$chunkHash]);
@@ -3558,7 +4025,7 @@ class World implements ChunkManager{
 		/** @phpstan-var PromiseResolver<Chunk> $resolver */
 		$resolver = $this->chunkPopulationRequestMap[$chunkHash] = new PromiseResolver();
 		if($associatedChunkLoader === null){
-			$temporaryLoader = new class implements ChunkLoader{};
+			$temporaryLoader = new ChunkLoader();
 			$this->registerChunkLoader($temporaryLoader, $chunkX, $chunkZ);
 			$resolver->getPromise()->onCompletion(
 				fn() => $this->unregisterChunkLoader($temporaryLoader, $chunkX, $chunkZ),
@@ -3605,7 +4072,7 @@ class World implements ChunkManager{
 			return [$resolver, false];
 		}
 
-		$temporaryChunkLoader = new class implements ChunkLoader{};
+		$temporaryChunkLoader = new ChunkLoader();
 		$this->registerChunkLoader($temporaryChunkLoader, $chunkX, $chunkZ);
 		$chunk = $this->loadChunk($chunkX, $chunkZ);
 		$this->unregisterChunkLoader($temporaryChunkLoader, $chunkX, $chunkZ);
@@ -3690,8 +4157,7 @@ class World implements ChunkManager{
 
 			$chunkPopulationLockId = new ChunkLockId();
 
-			$temporaryChunkLoader = new class implements ChunkLoader{
-			};
+			$temporaryChunkLoader = new ChunkLoader();
 			for($xx = -1; $xx <= 1; ++$xx){
 				for($zz = -1; $zz <= 1; ++$zz){
 					$this->lockChunk($chunkX + $xx, $chunkZ + $zz, $chunkPopulationLockId);
@@ -3750,14 +4216,14 @@ class World implements ChunkManager{
 		}else{
 			if($dirtyChunks === 0){
 				$oldChunk = $this->loadChunk($x, $z);
-				$this->setChunk($x, $z, $chunk);
+				$this->setChunkInternal($x, $z, $chunk, true);
 
 				foreach($adjacentChunks as $relativeChunkHash => $adjacentChunk){
 					World::getXZ($relativeChunkHash, $relativeX, $relativeZ);
 					if($relativeX < -1 || $relativeX > 1 || $relativeZ < -1 || $relativeZ > 1){
 						throw new AssumptionFailedError("Adjacent chunks should be in range -1 ... +1 coordinates");
 					}
-					$this->setChunk($x + $relativeX, $z + $relativeZ, $adjacentChunk);
+					$this->setChunkInternal($x + $relativeX, $z + $relativeZ, $adjacentChunk, true);
 				}
 
 				if(($oldChunk === null || !$oldChunk->isPopulated()) && $chunk->isPopulated()){
@@ -3824,21 +4290,19 @@ class World implements ChunkManager{
 		if(count($this->unloadQueue) > 0){
 			$maxUnload = 96;
 			$now = microtime(true);
+			//the queue is oldest first, so going over the cap just means the oldest go early
+			$overCap = count($this->unloadQueue) - self::MAX_DELAYED_UNLOAD_CHUNKS;
 			foreach($this->unloadQueue as $index => $time){
-				World::getXZ($index, $X, $Z);
-
-				if(!$force){
-					if($maxUnload <= 0){
-						break;
-					}elseif($time > ($now - 30)){
-						continue;
-					}
+				if(!$force && ($maxUnload <= 0 || ($overCap <= 0 && $time > ($now - $this->chunkUnloadDelay)))){
+					break;
 				}
+				World::getXZ($index, $X, $Z);
 
 				//If the chunk can't be unloaded, it stays on the queue
 				if($this->unloadChunk($X, $Z, true)){
 					unset($this->unloadQueue[$index]);
 					--$maxUnload;
+					--$overCap;
 				}
 			}
 		}

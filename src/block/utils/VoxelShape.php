@@ -59,7 +59,7 @@ final class VoxelShape{
 	private static ?self $fullCube = null;
 
 	/**
-	 * Lazily built, never handed out directly since AxisAlignedBB is mutable.
+	 * Lazily built.
 	 * @var AxisAlignedBB[]|null
 	 * @phpstan-var list<AxisAlignedBB>|null
 	 */
@@ -178,8 +178,7 @@ final class VoxelShape{
 	}
 
 	/**
-	 * Returns a copy of the shape moved by the given amount. Unlike AxisAlignedBB::offset(), this never modifies
-	 * the original.
+	 * Returns a copy of the shape moved by the given amount.
 	 */
 	public function offset(float $x, float $y, float $z) : self{
 		if($this->isEmpty() || ($x === 0.0 && $y === 0.0 && $z === 0.0)){
@@ -196,10 +195,8 @@ final class VoxelShape{
 	/**
 	 * Rotates the shape by 90 degrees around the centre of the block, in the same direction Facing::rotate() turns
 	 * a facing. Handy for facing-based blocks: build the shape for one direction and rotate it for the rest.
-	 *
-	 * @throws \InvalidArgumentException
 	 */
-	public function rotate(int $axis, bool $clockwise) : self{
+	public function rotate(Axis $axis, bool $clockwise) : self{
 		if($this->isEmpty()){
 			return $this;
 		}
@@ -215,29 +212,28 @@ final class VoxelShape{
 			Axis::X => $clockwise ?
 				[[Axis::X, false], [Axis::Z, false], [Axis::Y, true]] :
 				[[Axis::X, false], [Axis::Z, true], [Axis::Y, false]],
-			default => throw new \InvalidArgumentException("Invalid axis $axis")
 		};
 
-		$oldPlanes = [Axis::X => $this->xPlanes, Axis::Y => $this->yPlanes, Axis::Z => $this->zPlanes];
+		$oldPlanes = [Axis::X->value => $this->xPlanes, Axis::Y->value => $this->yPlanes, Axis::Z->value => $this->zPlanes];
 		$newPlanes = [];
 		foreach($map as $newAxis => [$sourceAxis, $flip]){
 			$newPlanes[$newAxis] = $flip ?
-				array_reverse(array_map(fn(float $p) => 1 - $p, $oldPlanes[$sourceAxis])) :
-				$oldPlanes[$sourceAxis];
+				array_reverse(array_map(fn(float $p) => 1 - $p, $oldPlanes[$sourceAxis->value])) :
+				$oldPlanes[$sourceAxis->value];
 		}
 		[$xPlanes, $yPlanes, $zPlanes] = $newPlanes;
 
-		$oldCounts = [Axis::X => count($this->xPlanes) - 1, Axis::Y => count($this->yPlanes) - 1, Axis::Z => count($this->zPlanes) - 1];
+		$oldCounts = [Axis::X->value => count($this->xPlanes) - 1, Axis::Y->value => count($this->yPlanes) - 1, Axis::Z->value => count($this->zPlanes) - 1];
 		$cells = "";
-		$old = [Axis::X => 0, Axis::Y => 0, Axis::Z => 0];
+		$old = [Axis::X->value => 0, Axis::Y->value => 0, Axis::Z->value => 0];
 		for($x = 0, $nx = count($xPlanes) - 1; $x < $nx; ++$x){
 			for($y = 0, $ny = count($yPlanes) - 1; $y < $ny; ++$y){
 				for($z = 0, $nz = count($zPlanes) - 1; $z < $nz; ++$z){
 					foreach([$x, $y, $z] as $newAxis => $coord){
 						[$sourceAxis, $flip] = $map[$newAxis];
-						$old[$sourceAxis] = $flip ? $oldCounts[$sourceAxis] - 1 - $coord : $coord;
+						$old[$sourceAxis->value] = $flip ? $oldCounts[$sourceAxis->value] - 1 - $coord : $coord;
 					}
-					$cells .= $this->cells[$this->index($old[Axis::X], $old[Axis::Y], $old[Axis::Z])];
+					$cells .= $this->cells[$this->index($old[Axis::X->value], $old[Axis::Y->value], $old[Axis::Z->value])];
 				}
 			}
 		}
@@ -258,7 +254,7 @@ final class VoxelShape{
 	 * Returns whether the shape completely covers the given face of the block cell, i.e. the 1x1 square on the
 	 * block boundary. Parts sticking out beyond the cell (like the top of a fence) don't count.
 	 */
-	public function isFaceFull(int $facing) : bool{
+	public function isFaceFull(Facing $facing) : bool{
 		return $this->coversFace($facing, 0, 0, 1, 1);
 	}
 
@@ -268,8 +264,7 @@ final class VoxelShape{
 	 *
 	 * @throws \InvalidArgumentException
 	 */
-	public function coversFace(int $facing, float $minU, float $minV, float $maxU, float $maxV) : bool{
-		Facing::validate($facing);
+	public function coversFace(Facing $facing, float $minU, float $minV, float $maxU, float $maxV) : bool{
 		if($minU >= $maxU || $minV >= $maxV){
 			throw new \InvalidArgumentException("Face region must have a positive area");
 		}
@@ -300,7 +295,6 @@ final class VoxelShape{
 			Axis::X => [Axis::Y, Axis::Z],
 			Axis::Y => [Axis::X, Axis::Z],
 			Axis::Z => [Axis::X, Axis::Y],
-			default => throw new \AssertionError("Unreachable")
 		};
 		$uPlanes = $this->getPlanes($uAxis);
 		$vPlanes = $this->getPlanes($vAxis);
@@ -311,19 +305,19 @@ final class VoxelShape{
 			return false;
 		}
 
-		$coords = [Axis::X => 0, Axis::Y => 0, Axis::Z => 0];
-		$coords[$axis] = $layer;
+		$coords = [Axis::X->value => 0, Axis::Y->value => 0, Axis::Z->value => 0];
+		$coords[$axis->value] = $layer;
 		for($u = 0, $nu = count($uPlanes) - 1; $u < $nu; ++$u){
 			if($uPlanes[$u + 1] <= $minU + self::EPSILON || $uPlanes[$u] >= $maxU - self::EPSILON){
 				continue;
 			}
-			$coords[$uAxis] = $u;
+			$coords[$uAxis->value] = $u;
 			for($v = 0, $nv = count($vPlanes) - 1; $v < $nv; ++$v){
 				if($vPlanes[$v + 1] <= $minV + self::EPSILON || $vPlanes[$v] >= $maxV - self::EPSILON){
 					continue;
 				}
-				$coords[$vAxis] = $v;
-				if($this->cells[$this->index($coords[Axis::X], $coords[Axis::Y], $coords[Axis::Z])] !== self::CELL_SOLID){
+				$coords[$vAxis->value] = $v;
+				if($this->cells[$this->index($coords[Axis::X->value], $coords[Axis::Y->value], $coords[Axis::Z->value])] !== self::CELL_SOLID){
 					return false;
 				}
 			}
@@ -346,14 +340,13 @@ final class VoxelShape{
 	}
 
 	/**
-	 * Returns the shape as a list of non-overlapping boxes. The boxes are fresh copies, so callers are free to
-	 * modify them.
+	 * Returns the shape as a list of non-overlapping boxes.
 	 *
 	 * @return AxisAlignedBB[]
 	 * @phpstan-return list<AxisAlignedBB>
 	 */
 	public function getBoxes() : array{
-		return array_map(fn(AxisAlignedBB $bb) => clone $bb, $this->boxes ??= $this->computeBoxes());
+		return $this->boxes ??= $this->computeBoxes();
 	}
 
 	public function intersectsWith(AxisAlignedBB $bb, float $epsilon = 0.00001) : bool{
@@ -433,12 +426,11 @@ final class VoxelShape{
 	 * @return float[]
 	 * @phpstan-return list<float>
 	 */
-	private function getPlanes(int $axis) : array{
+	private function getPlanes(Axis $axis) : array{
 		return match($axis){
 			Axis::X => $this->xPlanes,
 			Axis::Y => $this->yPlanes,
 			Axis::Z => $this->zPlanes,
-			default => throw new \InvalidArgumentException("Invalid axis $axis")
 		};
 	}
 

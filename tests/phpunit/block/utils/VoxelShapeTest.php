@@ -42,8 +42,8 @@ class VoxelShapeTest extends TestCase{
 	}
 
 	/** Slab-like shape hugging the given face. */
-	private static function slabOn(int $facing) : VoxelShape{
-		return VoxelShape::fromBoxes(AxisAlignedBB::one()->trim(Facing::opposite($facing), 0.5));
+	private static function slabOn(Facing $facing) : VoxelShape{
+		return VoxelShape::fromBoxes(AxisAlignedBB::one()->trimmedCopy(Facing::opposite($facing), 0.5));
 	}
 
 	public function testEmpty() : void{
@@ -115,7 +115,7 @@ class VoxelShapeTest extends TestCase{
 				foreach([true, false] as $clockwise){
 					$rotated = self::slabOn($facing)->rotate($axis, $clockwise);
 					$expected = self::slabOn(Facing::rotate($facing, $axis, $clockwise));
-					self::assertTrue($rotated->equals($expected), "Rotating slab on " . Facing::toString($facing) . " around axis $axis");
+					self::assertTrue($rotated->equals($expected), "Rotating slab on " . Facing::toString($facing) . " around axis " . Axis::toString($axis));
 				}
 			}
 		}
@@ -138,12 +138,6 @@ class VoxelShapeTest extends TestCase{
 		$moved = $shape->offset(1, 2, 3);
 		self::assertTrue($shape->isFullCube());
 		self::assertEquals(new AxisAlignedBB(1, 2, 3, 2, 3, 4), $moved->getBounds());
-	}
-
-	public function testGetBoxesReturnsCopies() : void{
-		$shape = VoxelShape::fullCube();
-		$shape->getBoxes()[0]->offset(5, 5, 5);
-		self::assertEquals(AxisAlignedBB::one(), $shape->getBoxes()[0]);
 	}
 
 	public function testIntersectsAndIntercept() : void{

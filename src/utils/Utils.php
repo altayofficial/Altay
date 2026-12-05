@@ -418,7 +418,7 @@ final class Utils{
 		return match(true){
 			is_object($value) => "object " . self::getNiceClassName($value) . "#" . spl_object_id($value),
 			is_array($value) => "array[" . count($value) . "]",
-			is_string($value) => "string[" . strlen($value) . "] " . substr(Utils::printable($value), 0, $maxStringLength),
+			is_string($value) => "string[" . strlen($value) . "] " . Utils::printable(substr($value, 0, $maxStringLength)),
 			is_bool($value) => $value ? "true" : "false",
 			is_int($value) => "int " . $value,
 			is_float($value) => "float " . $value,

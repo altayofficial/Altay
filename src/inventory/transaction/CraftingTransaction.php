@@ -254,7 +254,7 @@ class CraftingTransaction extends InventoryTransaction{
 	 * @phpstan-return list<Item>
 	 */
 	private function getExpectedResultsFor(CraftingRecipe $recipe) : array{
-		//grid may already be empty by validate() time - use transaction inputs as a fallback
+		//only what the craft consumes may hand its contents over, not what merely sits in the grid
 		$results = $recipe->getResultsFor($this->source->getCraftingGrid());
 		CraftingResultTransfer::transferContainerNamedTag($this->inputs, $results);
 		if($recipe instanceof ShapelessRecipe){

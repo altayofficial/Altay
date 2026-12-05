@@ -157,6 +157,8 @@ class InGamePacketHandler extends PacketHandler{
 
 	private const RIGHT_CLICK_ITEM_USE_DEDUP_TICKS = 2;
 
+	private const SKIN_CHANGE_COOLDOWN_TICKS = 100;
+
 	protected float $lastRightClickTime = 0.0;
 	protected ?UseItemTransactionData $lastRightClickData = null;
 
@@ -174,6 +176,10 @@ class InGamePacketHandler extends PacketHandler{
 	public bool $forceMoveSync = false;
 
 	protected ?string $lastRequestedFullSkinId = null;
+
+	private int $lastSkinChangeTick = -1000;
+
+	private ?PlayerSkinPacket $pendingSkinPacket = null;
 
 	public function __construct(
 		private Player $player,
@@ -200,6 +206,10 @@ class InGamePacketHandler extends PacketHandler{
 	}
 
 	public function handlePlayerAuthInput(PlayerAuthInputPacket $packet) : bool{
+		if($this->pendingSkinPacket !== null && $this->player->getServer()->getTick() - $this->lastSkinChangeTick >= self::SKIN_CHANGE_COOLDOWN_TICKS){
+			$this->processSkinChange($this->pendingSkinPacket);
+		}
+
 		$rawPos = $packet->getPosition();
 		$rawYaw = $packet->getYaw();
 		$rawPitch = $packet->getPitch();
@@ -386,9 +396,14 @@ class InGamePacketHandler extends PacketHandler{
 		//haven't changed. Handling these is necessary to ensure the client inventory stays in sync if the server
 		//rejects the transaction. The most common example of this is equipping armor by right-click, which doesn't send
 		//a legacy prediction action for the destination armor slot.
+		$syncedSlots = [];
 		foreach($packet->requestChangedSlots as $containerInfo){
 			foreach($containerInfo->getChangedSlotIndexes() as $netSlot){
 				[$windowId, $slot] = ItemStackContainerIdTranslator::translate($containerInfo->getContainerId(), $this->inventoryManager->getCurrentWindowId(), $netSlot);
+				if(isset($syncedSlots[$windowId][$slot])){
+					continue;
+				}
+				$syncedSlots[$windowId][$slot] = true;
 				$inventoryAndSlot = $this->inventoryManager->locateWindowAndSlot($windowId, $slot);
 				if($inventoryAndSlot !== null){ //trigger the normal slot sync logic
 					$this->inventoryManager->requestSyncSlot($inventoryAndSlot[0], $inventoryAndSlot[1]);
@@ -1055,9 +1070,24 @@ class InGamePacketHandler extends PacketHandler{
 		if($packet->skin->getFullSkinId() === $this->lastRequestedFullSkinId){
 			//TODO: HACK! In 1.19.60, the client sends its skin back to us if we sent it a skin different from the one
 			//it's using. We need to prevent this from causing a feedback loop.
+			$this->pendingSkinPacket = null;
 			$this->session->getLogger()->debug("Refused duplicate skin change request");
 			return true;
 		}
+		if($this->player->getServer()->getTick() - $this->lastSkinChangeTick < self::SKIN_CHANGE_COOLDOWN_TICKS){
+			$this->pendingSkinPacket = $packet;
+			$this->session->getLogger()->debug("Deferred skin change request, the last one was less than " . self::SKIN_CHANGE_COOLDOWN_TICKS . " ticks ago");
+			return true;
+		}
+		return $this->processSkinChange($packet);
+	}
+
+	/**
+	 * @throws PacketHandlingException
+	 */
+	private function processSkinChange(PlayerSkinPacket $packet) : bool{
+		$this->pendingSkinPacket = null;
+		$this->lastSkinChangeTick = $this->player->getServer()->getTick();
 		$this->lastRequestedFullSkinId = $packet->skin->getFullSkinId();
 
 		$this->session->getLogger()->debug("Processing skin change request");
@@ -1087,18 +1117,6 @@ class InGamePacketHandler extends PacketHandler{
 		return $result;
 	}
 
-	/**
-	 * Missing pages get filled in all the way up to the requested one, so this has to be checked before touching the
-	 * book, not after.
-	 */
-	private function canCreateBookPage(WritableBook $book, int $pageNumber) : bool{
-		if($pageNumber < self::MAX_BOOK_PAGES || $book->pageExists($pageNumber)){
-			return true;
-		}
-		$this->session->getLogger()->debug("Ignored book edit for page $pageNumber, which is past the page limit");
-		return false;
-	}
-
 	public function handleBookEdit(BookEditPacket $packet) : bool{
 		$inventory = $this->player->getInventory();
 		if(!$inventory->slotExists($packet->inventorySlot)){
@@ -1116,12 +1134,6 @@ class InGamePacketHandler extends PacketHandler{
 		switch($packet->type){
 			case BookEditPacket::TYPE_REPLACE_PAGE:
 				$text = self::checkBookText($packet->text, "page text", self::PAGE_LENGTH_SOFT_LIMIT_CHARS, WritableBookPage::PAGE_LENGTH_HARD_LIMIT_BYTES, $cancel);
-				if($packet->pageNumber < 0){
-					throw new PacketHandlingException("Page number cannot be negative");
-				}
-				if(!$this->canCreateBookPage($newBook, $packet->pageNumber)){
-					return false;
-				}
 				$newBook->setPageText($packet->pageNumber, $text);
 				$modifiedPages[] = $packet->pageNumber;
 				break;
@@ -1143,12 +1155,6 @@ class InGamePacketHandler extends PacketHandler{
 				$modifiedPages[] = $packet->pageNumber;
 				break;
 			case BookEditPacket::TYPE_SWAP_PAGES:
-				if($packet->pageNumber < 0 || $packet->secondaryPageNumber < 0){
-					throw new PacketHandlingException("Page numbers cannot be negative");
-				}
-				if(!$this->canCreateBookPage($newBook, max($packet->pageNumber, $packet->secondaryPageNumber))){
-					return false;
-				}
 				if(!$newBook->pageExists($packet->pageNumber) || !$newBook->pageExists($packet->secondaryPageNumber)){
 					//the client will create pages on its own without telling us until it tries to switch them
 					$newBook->addPage(max($packet->pageNumber, $packet->secondaryPageNumber));

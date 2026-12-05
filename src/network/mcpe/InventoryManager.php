@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace pocketmine\network\mcpe;
 
+use pmmp\encoding\DataDecodeException;
 use pocketmine\block\tile\ContainerTile;
 use pocketmine\block\inventory\window\AnvilInventoryWindow;
 use pocketmine\block\inventory\window\BlockInventoryWindow;
@@ -55,6 +56,7 @@ use pocketmine\network\mcpe\protocol\ContainerSetDataPacket;
 use pocketmine\network\mcpe\protocol\InventoryContentPacket;
 use pocketmine\network\mcpe\protocol\InventorySlotPacket;
 use pocketmine\network\mcpe\protocol\MobEquipmentPacket;
+use pocketmine\network\mcpe\protocol\PacketDecodeException;
 use pocketmine\network\mcpe\protocol\PlayerEnchantOptionsPacket;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
 use pocketmine\network\mcpe\protocol\types\Enchant;
@@ -83,11 +85,14 @@ use function implode;
 use function is_int;
 use function max;
 use function spl_object_id;
+use function strlen;
 
 /**
  * @phpstan-type ContainerOpenClosure \Closure(int $id, InventoryWindow $window) : (list<ClientboundPacket>|null)
  */
 class InventoryManager implements InventoryListener{
+	private const MAX_PREDICTED_EXTRA_DATA_LENGTH = 65536;
+
 	/**
 	 * @var InventoryManagerEntry[] spl_object_id(Inventory) => InventoryManagerEntry
 	 * @phpstan-var array<int, InventoryManagerEntry>
@@ -329,7 +334,14 @@ class InventoryManager implements InventoryListener{
 			}
 
 			[$window, $slot] = $info;
-			$this->addPredictedSlotChangeInternal($window, $slot, $action->newItem->getItemStack());
+			$predicted = $action->newItem->getItemStack();
+
+			//don't decode this here, a transaction can carry a lot of actions and most predictions are never compared.
+			//itemStackExtraDataEqual() copes with garbage, this just bounds what one comparison can cost
+			if(strlen($predicted->getRawExtraData()) > self::MAX_PREDICTED_EXTRA_DATA_LENGTH){
+				continue;
+			}
+			$this->addPredictedSlotChangeInternal($window, $slot, $predicted);
 		}
 	}
 
@@ -461,6 +473,7 @@ class InventoryManager implements InventoryListener{
 	}
 
 	public function onCurrentWindowRemove() : void{
+		$this->pendingOpenWindowCallback = null;
 		if(isset($this->networkIdToWindowMap[$this->lastWindowNetworkId])){
 			$this->remove($this->lastWindowNetworkId);
 			$this->session->sendDataPacket(ContainerClosePacket::create($this->lastWindowNetworkId, $this->currentWindowType, true));
@@ -518,8 +531,12 @@ class InventoryManager implements InventoryListener{
 		}
 
 		$typeConverter = $this->session->getTypeConverter();
-		$leftExtraData = $typeConverter->deserializeItemStackExtraData($left->getRawExtraData(), $left->getId());
-		$rightExtraData = $typeConverter->deserializeItemStackExtraData($right->getRawExtraData(), $right->getId());
+		try{
+			$leftExtraData = $typeConverter->deserializeItemStackExtraData($left->getRawExtraData(), $left->getId());
+			$rightExtraData = $typeConverter->deserializeItemStackExtraData($right->getRawExtraData(), $right->getId());
+		}catch(PacketDecodeException | DataDecodeException){
+			return false;
+		}
 
 		$leftNbt = $leftExtraData->getNbt();
 		$rightNbt = $rightExtraData->getNbt();

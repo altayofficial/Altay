@@ -93,7 +93,8 @@ class EnderChest extends Transparent implements AnimatedContainerLike, Horizonta
 
 	private function updateViewerCount(int $amount) : void{
 		$enderChest = $this->position->getWorld()->getTile($this->position);
-		if($enderChest instanceof TileEnderChest){
+		//the tile may have been replaced while the window was open, and a fresh one never counted this viewer
+		if($enderChest instanceof TileEnderChest && $enderChest->getViewerCount() + $amount >= 0){
 			$enderChest->setViewerCount($enderChest->getViewerCount() + $amount);
 		}
 	}

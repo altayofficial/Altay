@@ -94,6 +94,15 @@ class LevelDB extends BaseWorldProvider implements WritableWorldProvider{
 	protected \LevelDB $db;
 	private LittleEndianNbtSerializer $nbtSerializer;
 
+	/**
+	 * Encoded palette entries by state ID. A state always serializes to the same bytes, and encoding the NBT is most
+	 * of what saving a chunk costs.
+	 *
+	 * @var string[]
+	 * @phpstan-var array<int, string>
+	 */
+	private array $paletteEntryCache = [];
+
 	private static function checkForLevelDBExtension() : void{
 		if(!extension_loaded('leveldb')){
 			throw new UnsupportedWorldFormatException("The leveldb PHP extension is required to use this world format");
@@ -260,12 +269,12 @@ class LevelDB extends BaseWorldProvider implements WritableWorldProvider{
 		if($blocks->getBitsPerBlock() !== 0){
 			$stream->putLInt(count($palette));
 		}
-		$tags = [];
+		$serializedPalette = "";
 		foreach($palette as $p){
-			$tags[] = new TreeRoot($this->blockStateSerializer->serialize($p)->toNbt());
+			$serializedPalette .= $this->paletteEntryCache[$p] ??= $this->nbtSerializer->write(new TreeRoot($this->blockStateSerializer->serialize($p)->toNbt()));
 		}
 
-		$stream->put($this->nbtSerializer->writeMultiple($tags));
+		$stream->put($serializedPalette);
 	}
 
 	/**

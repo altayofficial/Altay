@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace pocketmine\world\light;
 
+use pocketmine\utils\AssumptionFailedError;
 use pocketmine\world\format\LightArray;
 use pocketmine\world\format\PalettedBlockArray;
 use pocketmine\world\format\SubChunk;
@@ -49,6 +50,10 @@ class BlockLightUpdate extends LightUpdate{
 
 	protected function getCurrentLightArray() : LightArray{
 		return $this->subChunkExplorer->currentSubChunk->getBlockLightArray();
+	}
+
+	protected function getCurrentLight(int $x, int $y, int $z) : int{
+		return ($this->subChunkExplorer->currentSubChunk ?? throw new AssumptionFailedError("Explorer should be on a valid sub chunk"))->getBlockLightAt($x, $y, $z);
 	}
 
 	public function recalculateNode(int $x, int $y, int $z) : void{
@@ -80,7 +85,7 @@ class BlockLightUpdate extends LightUpdate{
 
 		$lightSources = 0;
 		foreach($chunk->getSubChunks() as $subChunkY => $subChunk){
-			$subChunk->setBlockLightArray(LightArray::fill(0));
+			$subChunk->setUniformBlockLight(0);
 
 			if(
 				$this->layerHasLightEmitter($subChunk->getBlockLayer0()) ||

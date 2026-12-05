@@ -78,7 +78,7 @@ jobs:
           git config user.name "${{ steps.bot.outputs.name }}"
           git config user.email "${{ steps.bot.outputs.email }}"
           git add src/VersionInfo.php
-          git commit -m "release: bump version to ${{ github.event.inputs.version }} [ci skip]"
+          git commit -m "Release ${{ github.event.inputs.version }} [ci skip]"
           git push origin HEAD:${{ github.ref_name }}
           #everything below runs against this commit, not the one the workflow was dispatched at - Composer records it
           #as the root package reference, so the phar has to be stamped with it too

@@ -33,6 +33,7 @@ use pmmp\encoding\LE;
 use pocketmine\block\tile\Spawnable;
 use pocketmine\block\tile\Tile;
 use pocketmine\block\utils\SupportType;
+use pocketmine\block\utils\VoxelShape;
 use pocketmine\data\runtime\InvalidSerializedRuntimeDataException;
 use pocketmine\data\runtime\RuntimeDataDescriber;
 use pocketmine\data\runtime\RuntimeDataReader;
@@ -83,6 +84,7 @@ class Block{
 	 * @phpstan-var list<AxisAlignedBB>|null
 	 */
 	protected ?array $collisionBoxes = null;
+	private ?VoxelShape $collisionShape = null;
 
 	private int $requiredBlockItemStateDataBits;
 	private int $requiredBlockOnlyStateDataBits;
@@ -934,16 +936,56 @@ class Block{
 	 */
 	final public function getCollisionBoxes() : array{
 		if($this->collisionBoxes === null){
-			$collisionBoxes = $this->recalculateCollisionBoxes();
-			$extraOffset = $this->getModelPositionOffset();
-			$offset = $extraOffset !== null ? $this->position->addVector($extraOffset) : $this->position;
-			$this->collisionBoxes = [];
-			foreach($collisionBoxes as $bb){
-				$this->collisionBoxes[] = $bb->offsetCopy($offset->x, $offset->y, $offset->z);
-			}
+			$this->collisionShape = null;
+			$this->collisionBoxes = $this->offsetCollisionBoxes($this->recalculateCollisionBoxes());
 		}
 
 		return $this->collisionBoxes;
+	}
+
+	/**
+	 * Returns the block's collision shape in block-local coordinates (0-1 for a full cube), without the model
+	 * position offset applied. Useful for checking face coverage or comparing shapes across blocks.
+	 */
+	final public function getCollisionShape() : VoxelShape{
+		if($this->collisionBoxes === null || $this->collisionShape === null){
+			//shape has to be built before the boxes get offset in place
+			$boxes = $this->recalculateCollisionBoxes();
+			$this->collisionShape = $this->recalculateCollisionShape($boxes);
+			$this->collisionBoxes = $this->offsetCollisionBoxes($boxes);
+		}
+
+		return $this->collisionShape;
+	}
+
+	/**
+	 * Builds the block-local collision shape from the block-local collision boxes. By default this is just their
+	 * union, so blocks only overriding recalculateCollisionBoxes() get a matching shape for free.
+	 *
+	 * Heads up, overriding this alone does not change getCollisionBoxes(), and movement still runs on the boxes.
+	 *
+	 * @param AxisAlignedBB[] $collisionBoxes
+	 * @phpstan-param list<AxisAlignedBB> $collisionBoxes
+	 */
+	protected function recalculateCollisionShape(array $collisionBoxes) : VoxelShape{
+		return VoxelShape::fromBoxes(...$collisionBoxes);
+	}
+
+	/**
+	 * @param AxisAlignedBB[] $boxes
+	 * @phpstan-param list<AxisAlignedBB> $boxes
+	 *
+	 * @return AxisAlignedBB[]
+	 * @phpstan-return list<AxisAlignedBB>
+	 */
+	private function offsetCollisionBoxes(array $boxes) : array{
+		$extraOffset = $this->getModelPositionOffset();
+		$offset = $extraOffset !== null ? $this->position->addVector($extraOffset) : $this->position;
+		$result = [];
+		foreach($boxes as $bb){
+			$result[] = $bb->offsetCopy($offset->x, $offset->y, $offset->z);
+		}
+		return $result;
 	}
 
 	/**

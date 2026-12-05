@@ -70,6 +70,7 @@ use pocketmine\utils\Limits;
 use pocketmine\utils\Utils;
 use pocketmine\VersionInfo;
 use pocketmine\world\format\Chunk;
+use pocketmine\world\format\SubChunk;
 use pocketmine\world\Position;
 use pocketmine\world\sound\EntityAttackSound;
 use pocketmine\world\sound\Sound;
@@ -109,6 +110,7 @@ abstract class Entity{
 	public const TAG_ROTATION = "Rotation"; //TAG_List<TAG_Float>
 
 	private static int $entityCount = 1;
+	private static ?int $airStateId = null;
 
 	/**
 	 * Returns a new runtime entity ID for a new entity.
@@ -958,7 +960,7 @@ abstract class Entity{
 		return false;
 	}
 
-	public function getHorizontalFacing() : int{
+	public function getHorizontalFacing() : Facing{
 		$angle = fmod($this->location->yaw, 360);
 		if($angle < 0){
 			$angle += 360.0;
@@ -1360,7 +1362,7 @@ abstract class Entity{
 		$wantedZ = $dz;
 
 		if($this->keepMovement){
-			$this->boundingBox->offset($dx, $dy, $dz);
+			$this->boundingBox = $this->boundingBox->offsetCopy($dx, $dy, $dz);
 		}else{
 			$this->ySize *= self::STEP_CLIP_MULTIPLIER;
 
@@ -1374,7 +1376,7 @@ abstract class Entity{
 				$dy = $bb->calculateYOffset($moveBB, $dy);
 			}
 
-			$moveBB->offset(0, $dy, 0);
+			$moveBB = $moveBB->offsetCopy(0, $dy, 0);
 
 			$fallingFlag = ($this->onGround || ($dy !== $wantedY && $wantedY < 0));
 
@@ -1382,13 +1384,13 @@ abstract class Entity{
 				$dx = $bb->calculateXOffset($moveBB, $dx);
 			}
 
-			$moveBB->offset($dx, 0, 0);
+			$moveBB = $moveBB->offsetCopy($dx, 0, 0);
 
 			foreach($list as $bb){
 				$dz = $bb->calculateZOffset($moveBB, $dz);
 			}
 
-			$moveBB->offset(0, 0, $dz);
+			$moveBB = $moveBB->offsetCopy(0, 0, $dz);
 
 			$stepHeight = $this->getStepHeight();
 
@@ -1407,26 +1409,26 @@ abstract class Entity{
 					$dy = $bb->calculateYOffset($stepBB, $dy);
 				}
 
-				$stepBB->offset(0, $dy, 0);
+				$stepBB = $stepBB->offsetCopy(0, $dy, 0);
 
 				foreach($list as $bb){
 					$dx = $bb->calculateXOffset($stepBB, $dx);
 				}
 
-				$stepBB->offset($dx, 0, 0);
+				$stepBB = $stepBB->offsetCopy($dx, 0, 0);
 
 				foreach($list as $bb){
 					$dz = $bb->calculateZOffset($stepBB, $dz);
 				}
 
-				$stepBB->offset(0, 0, $dz);
+				$stepBB = $stepBB->offsetCopy(0, 0, $dz);
 
 				$reverseDY = -$dy;
 				foreach($list as $bb){
 					$reverseDY = $bb->calculateYOffset($stepBB, $reverseDY);
 				}
 				$dy += $reverseDY;
-				$stepBB->offset(0, $reverseDY, 0);
+				$stepBB = $stepBB->offsetCopy(0, $reverseDY, 0);
 
 				if(($cx ** 2 + $cz ** 2) >= ($dx ** 2 + $dz ** 2)){
 					$dx = $cx;
@@ -1514,9 +1516,40 @@ abstract class Entity{
 			$this->blocksAround = [];
 
 			$inset = 0.001; //Offset against floating-point errors
-			foreach($this->getBlocksIntersected($inset) as $block){
-				if($block->hasEntityCollision()){
-					$this->blocksAround[] = $block;
+			$minX = (int) floor($this->boundingBox->minX + $inset);
+			$minY = (int) floor($this->boundingBox->minY + $inset);
+			$minZ = (int) floor($this->boundingBox->minZ + $inset);
+			$maxX = (int) floor($this->boundingBox->maxX - $inset);
+			$maxY = (int) floor($this->boundingBox->maxY - $inset);
+			$maxZ = (int) floor($this->boundingBox->maxZ - $inset);
+
+			$world = $this->getWorld();
+			$worldMinY = $world->getMinY();
+			$worldMaxY = $world->getMaxY();
+			$airStateId = self::$airStateId ??= VanillaBlocks::AIR()->getStateId();
+
+			//same walk as getBlocksIntersected(), but entities spend most of their time surrounded by air, which never
+			//has an inside action, so read raw states and only build a Block for anything else
+			for($z = $minZ; $z <= $maxZ; ++$z){
+				for($x = $minX; $x <= $maxX; ++$x){
+					$chunk = $world->getChunk($x >> Chunk::COORD_BIT_SIZE, $z >> Chunk::COORD_BIT_SIZE);
+					if($chunk === null){
+						//unloaded terrain reads as air
+						continue;
+					}
+					for($y = $minY; $y <= $maxY; ++$y){
+						if($y < $worldMinY || $y >= $worldMaxY){
+							continue;
+						}
+						$subChunk = $chunk->getSubChunk($y >> SubChunk::COORD_BIT_SIZE);
+						if($subChunk->isEmptyFast() || $subChunk->getBlockStateId($x & SubChunk::COORD_MASK, $y & SubChunk::COORD_MASK, $z & SubChunk::COORD_MASK) === $airStateId){
+							continue;
+						}
+						$block = $world->getBlockAt($x, $y, $z);
+						if($block->hasEntityCollision()){
+							$this->blocksAround[] = $block;
+						}
+					}
 				}
 			}
 		}
@@ -1600,8 +1633,15 @@ abstract class Entity{
 	public function setRotation(float $yaw, float $pitch) : void{
 		Utils::checkFloatNotInfOrNaN("yaw", $yaw);
 		Utils::checkFloatNotInfOrNaN("pitch", $pitch);
-		$this->location->yaw = $yaw;
-		$this->location->pitch = $pitch;
+		//TODO: maybe it's time to think about pulling rotation into a separate structure?
+		$this->location = new Location(
+			$this->location->x,
+			$this->location->y,
+			$this->location->z,
+			$this->location->world,
+			$yaw,
+			$pitch
+		);
 		$this->scheduleUpdate();
 	}
 
@@ -1711,7 +1751,7 @@ abstract class Entity{
 		return $this->hasSpawned;
 	}
 
-	abstract public static function getNetworkTypeId() : string;
+	abstract public function getNetworkTypeId() : string;
 
 	/**
 	 * Called by spawnTo() to send whatever packets needed to spawn the entity to the client.
@@ -1720,7 +1760,7 @@ abstract class Entity{
 		$player->getNetworkSession()->sendDataPacket(AddActorPacket::create(
 			$this->getId(), //TODO: actor unique ID
 			$this->getId(),
-			static::getNetworkTypeId(),
+			$this->getNetworkTypeId(),
 			$this->getOffsetPosition($this->location->asVector3()),
 			$this->getMotion(),
 			$this->location->pitch,

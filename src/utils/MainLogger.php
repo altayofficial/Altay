@@ -26,6 +26,7 @@ declare(strict_types=1);
 namespace pocketmine\utils;
 
 use pmmp\thread\Thread as NativeThread;
+use pocketmine\console\ConsolePrompt;
 use pocketmine\thread\log\AttachableThreadSafeLogger;
 use pocketmine\thread\log\ThreadSafeLoggerAttachment;
 use pocketmine\thread\Thread;
@@ -42,6 +43,7 @@ class MainLogger extends AttachableThreadSafeLogger implements \BufferedLogger{
 	private string $mainThreadName;
 	private string $timezone;
 	private ?MainLoggerThread $logWriterThread = null;
+	private ?ConsolePrompt $consolePrompt = null;
 
 	/**
 	 * @throws \RuntimeException
@@ -169,6 +171,34 @@ class MainLogger extends AttachableThreadSafeLogger implements \BufferedLogger{
 		$this->synchronized($c);
 	}
 
+	/**
+	 * @internal
+	 * Used by the console line editor, so log output doesn't get mixed up with whatever the user is typing.
+	 */
+	public function setConsolePrompt(?ConsolePrompt $prompt) : void{
+		$this->consolePrompt = $prompt;
+	}
+
+	/**
+	 * @internal
+	 * Writes a line to the console as-is, without the log prefix, keeping the console input line intact.
+	 */
+	public function writeConsoleLine(string $line) : void{
+		$this->synchronized(fn() => $this->writeTerminalLine($line));
+	}
+
+	private function writeTerminalLine(string $line) : void{
+		$prompt = $this->consolePrompt?->getLine();
+		if($prompt === null){
+			Terminal::writeLine($line);
+			return;
+		}
+		//the console reader subprocess owns the input line, so wipe it, print above it and draw it back
+		echo "\r\x1b[2K";
+		Terminal::writeLine($line);
+		echo $prompt;
+	}
+
 	public function shutdownLogWriterThread() : void{
 		if($this->logWriterThread !== null){
 			if(NativeThread::getCurrentThreadId() === $this->logWriterThread->getCreatorId()){
@@ -200,7 +230,7 @@ class MainLogger extends AttachableThreadSafeLogger implements \BufferedLogger{
 		}
 
 		$this->synchronized(function() use ($message, $fileMessage, $level, $time) : void{
-			Terminal::writeLine($message);
+			$this->writeTerminalLine($message);
 			if($this->logWriterThread !== null){
 				$this->logWriterThread->write($time->format("Y-m-d") . " " . TextFormat::clean($fileMessage) . PHP_EOL);
 			}

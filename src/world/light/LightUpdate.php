@@ -55,6 +55,14 @@ abstract class LightUpdate{
 
 	abstract protected function getCurrentLightArray() : LightArray;
 
+	/**
+	 * Reads one light level from the explorer's current sub chunk. Unlike getCurrentLightArray(), this doesn't make
+	 * the sub chunk copy a shared uniform array it might never write to.
+	 */
+	protected function getCurrentLight(int $x, int $y, int $z) : int{
+		return $this->getCurrentLightArray()->get($x, $y, $z);
+	}
+
 	abstract public function recalculateNode(int $x, int $y, int $z) : void;
 
 	/**
@@ -65,7 +73,7 @@ abstract class LightUpdate{
 
 	protected function getEffectiveLight(int $x, int $y, int $z) : int{
 		if($this->subChunkExplorer->moveTo($x, $y, $z) !== SubChunkExplorerStatus::INVALID){
-			return $this->getCurrentLightArray()->get($x & SubChunk::COORD_MASK, $y & SubChunk::COORD_MASK, $z & SubChunk::COORD_MASK);
+			return $this->getCurrentLight($x & SubChunk::COORD_MASK, $y & SubChunk::COORD_MASK, $z & SubChunk::COORD_MASK);
 		}
 		return 0;
 	}
@@ -158,11 +166,12 @@ abstract class LightUpdate{
 				continue;
 			}
 
-			foreach(Facing::OFFSET as $side => [$ox, $oy, $oz]){
+			foreach(Facing::ALL as $side){
 				if($from === $side){
 					//don't check the side that this node received its initial light from
 					continue;
 				}
+				[$ox, $oy, $oz] = Facing::OFFSET[$side->value];
 				$cx = $x + $ox;
 				$cy = $y + $oy;
 				$cz = $z + $oz;
@@ -206,7 +215,7 @@ abstract class LightUpdate{
 		}
 	}
 
-	protected function computeSpreadLight(int $x, int $y, int $z, int $newAdjacentLevel, LightPropagationContext $context, LightArray $lightArray, SubChunk $subChunk, int $side) : void{
+	protected function computeSpreadLight(int $x, int $y, int $z, int $newAdjacentLevel, LightPropagationContext $context, LightArray $lightArray, SubChunk $subChunk, Facing $side) : void{
 		$lx = $x & SubChunk::COORD_MASK;
 		$ly = $y & SubChunk::COORD_MASK;
 		$lz = $z & SubChunk::COORD_MASK;

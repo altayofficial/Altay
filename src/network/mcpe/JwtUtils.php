@@ -74,6 +74,12 @@ final class JwtUtils{
 	private const SIGNATURE_ALGORITHM = OPENSSL_ALGO_SHA384;
 
 	/**
+	 * A header names an algorithm and a key, which takes a few hundred bytes. It is decoded by the login workers
+	 * for tokens made by clients, so it must not be as long as a client likes.
+	 */
+	private const MAX_HEADER_LENGTH = 4096;
+
+	/**
 	 * @return string[]
 	 * @phpstan-return array{string, string, string}
 	 * @throws JwtException
@@ -98,10 +104,7 @@ final class JwtUtils{
 	 */
 	public static function parse(string $token) : array{
 		$v = self::split($token);
-		$header = json_decode(self::b64UrlDecode($v[0]), true);
-		if(!is_array($header)){
-			throw new JwtException("Failed to decode JWT header JSON: " . json_last_error_msg());
-		}
+		$header = self::decodeHeader($v[0]);
 		$body = json_decode(self::b64UrlDecode($v[1]), true);
 		if(!is_array($body)){
 			throw new JwtException("Failed to decode JWT payload JSON: " . json_last_error_msg());
@@ -110,11 +113,43 @@ final class JwtUtils{
 		return [$header, $body, $signature];
 	}
 
+	/**
+	 * Decodes the header of a token and leaves its payload alone. The payload of a token made by a client can be
+	 * megabytes long, which is a lot to decode for a caller that only wants to know which key signed it.
+	 *
+	 * @return mixed[]
+	 *
+	 * @throws JwtException
+	 */
+	public static function parseHeader(string $token) : array{
+		return self::decodeHeader(self::split($token)[0]);
+	}
+
+	/**
+	 * @return mixed[]
+	 *
+	 * @throws JwtException
+	 */
+	private static function decodeHeader(string $headerB64) : array{
+		if(strlen($headerB64) > self::MAX_HEADER_LENGTH){
+			throw new JwtException("JWT header must be at most " . self::MAX_HEADER_LENGTH . " bytes, but have " . strlen($headerB64) . " bytes");
+		}
+		$header = json_decode(self::b64UrlDecode($headerB64), true);
+		if(!is_array($header)){
+			throw new JwtException("Failed to decode JWT header JSON: " . json_last_error_msg());
+		}
+		return $header;
+	}
+
 	private static function signaturePartToAsn1(string $part) : string{
 		if(strlen($part) !== self::SIGNATURE_PART_LENGTH){
 			throw new JwtException("R and S for a SHA384 signature must each be exactly 48 bytes, but have " . strlen($part) . " bytes");
 		}
 		$part = ltrim($part, "\x00");
+		if($part === ""){
+			// yeah, a zero R or S is never valid ECDSA, and indexing an empty string here would throw an ErrorException that kills the async worker
+			throw new JwtException("R and S for a SHA384 signature must not be zero");
+		}
 		if(ord($part[0]) >= 128){
 			//ASN.1 integers with a leading 1 bit are considered negative - add a leading 0 byte to prevent this
 			//ECDSA signature R and S values are always positive

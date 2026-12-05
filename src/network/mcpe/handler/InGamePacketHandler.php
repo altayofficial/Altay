@@ -25,18 +25,15 @@ declare(strict_types=1);
 
 namespace pocketmine\network\mcpe\handler;
 
-use pocketmine\block\Anvil;
 use pocketmine\block\BaseSign;
-use pocketmine\block\inventory\AnvilInventory;
 use pocketmine\block\Lectern;
 use pocketmine\block\tile\Sign;
-use pocketmine\block\utils\BlockEventHelper;
 use pocketmine\block\utils\SignText;
-use pocketmine\block\VanillaBlocks;
 use pocketmine\entity\Attribute;
 use pocketmine\entity\InvalidSkinException;
 use pocketmine\entity\Living;
 use pocketmine\event\player\PlayerEditBookEvent;
+use pocketmine\form\datadriven\DataDrivenScreenCloseReason;
 use pocketmine\inventory\transaction\action\DropItemAction;
 use pocketmine\inventory\transaction\InventoryTransaction;
 use pocketmine\inventory\transaction\TransactionBuilder;
@@ -84,12 +81,17 @@ use pocketmine\network\mcpe\protocol\PlayerHotbarPacket;
 use pocketmine\network\mcpe\protocol\PlayerSkinPacket;
 use pocketmine\network\mcpe\protocol\RequestChunkRadiusPacket;
 use pocketmine\network\mcpe\protocol\serializer\BitSet;
+use pocketmine\network\mcpe\protocol\ServerboundDataDrivenScreenClosedPacket;
+use pocketmine\network\mcpe\protocol\ServerboundDataStorePacket;
 use pocketmine\network\mcpe\protocol\ServerboundDiagnosticsPacket;
 use pocketmine\network\mcpe\protocol\SetActorMotionPacket;
 use pocketmine\network\mcpe\protocol\SetPlayerGameTypePacket;
 use pocketmine\network\mcpe\protocol\SpawnExperienceOrbPacket;
 use pocketmine\network\mcpe\protocol\TextPacket;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
+use pocketmine\network\mcpe\protocol\types\ddui\update\BoolDataStoreUpdateValue;
+use pocketmine\network\mcpe\protocol\types\ddui\update\DoubleDataStoreUpdateValue;
+use pocketmine\network\mcpe\protocol\types\ddui\update\StringDataStoreUpdateValue;
 use pocketmine\network\mcpe\protocol\types\inventory\ContainerIds;
 use pocketmine\network\mcpe\protocol\types\inventory\MismatchTransactionData;
 use pocketmine\network\mcpe\protocol\types\inventory\NetworkInventoryAction;
@@ -102,7 +104,9 @@ use pocketmine\network\mcpe\protocol\types\inventory\UseItemOnEntityTransactionD
 use pocketmine\network\mcpe\protocol\types\inventory\UseItemTransactionData;
 use pocketmine\network\mcpe\protocol\types\PlayerAction;
 use pocketmine\network\mcpe\protocol\types\PlayerAuthInputFlags;
+use pocketmine\network\mcpe\protocol\types\PlayerBlockActionStopBreak;
 use pocketmine\network\mcpe\protocol\types\PlayerBlockActionWithBlockInfo;
+use pocketmine\network\mcpe\protocol\types\ScreenCloseReason;
 use pocketmine\network\PacketHandlingException;
 use pocketmine\player\Player;
 use pocketmine\utils\AssumptionFailedError;
@@ -110,14 +114,11 @@ use pocketmine\utils\Limits;
 use pocketmine\utils\TextFormat;
 use pocketmine\utils\Utils;
 use pocketmine\world\format\Chunk;
-use pocketmine\world\sound\AnvilBreakSound;
-use pocketmine\world\sound\AnvilUseSound;
 use function array_push;
 use function count;
 use function fmod;
 use function get_debug_type;
 use function implode;
-use function in_array;
 use function is_infinite;
 use function is_nan;
 use function json_decode;
@@ -132,6 +133,7 @@ use const JSON_THROW_ON_ERROR;
 /**
  * This handler handles packets related to general gameplay.
  */
+#[SilentDiscard(AnvilDamagePacket::class, comment: "Anvil damage is rolled server side when a repair goes through")]
 #[SilentDiscard(ActorEventPacket::class, comment: "Not needed")]
 #[SilentDiscard(LevelSoundEventPacket::class, comment: "Sounds are always handled server side")]
 #[SilentDiscard(MobArmorEquipmentPacket::class, comment: "Not needed")]
@@ -151,8 +153,11 @@ class InGamePacketHandler extends PacketHandler{
 	//allowing input beyond 256 chars. Use a slightly higher bounded soft limit to
 	//prevent rejected edits while still mitigating book-bomb attacks
 	private const PAGE_LENGTH_SOFT_LIMIT_CHARS = 512;
+	private const MAX_BOOK_PAGES = 50;
 
 	private const RIGHT_CLICK_ITEM_USE_DEDUP_TICKS = 2;
+
+	private const SKIN_CHANGE_COOLDOWN_TICKS = 100;
 
 	protected float $lastRightClickTime = 0.0;
 	protected ?UseItemTransactionData $lastRightClickData = null;
@@ -171,6 +176,10 @@ class InGamePacketHandler extends PacketHandler{
 	public bool $forceMoveSync = false;
 
 	protected ?string $lastRequestedFullSkinId = null;
+
+	private int $lastSkinChangeTick = -1000;
+
+	private ?PlayerSkinPacket $pendingSkinPacket = null;
 
 	public function __construct(
 		private Player $player,
@@ -197,6 +206,10 @@ class InGamePacketHandler extends PacketHandler{
 	}
 
 	public function handlePlayerAuthInput(PlayerAuthInputPacket $packet) : bool{
+		if($this->pendingSkinPacket !== null && $this->player->getServer()->getTick() - $this->lastSkinChangeTick >= self::SKIN_CHANGE_COOLDOWN_TICKS){
+			$this->processSkinChange($this->pendingSkinPacket);
+		}
+
 		$rawPos = $packet->getPosition();
 		$rawYaw = $packet->getYaw();
 		$rawPitch = $packet->getPitch();
@@ -314,7 +327,9 @@ class InGamePacketHandler extends PacketHandler{
 			}
 			foreach(Utils::promoteKeys($blockActions) as $k => $blockAction){
 				$actionHandled = false;
-				if($blockAction instanceof PlayerBlockActionWithBlockInfo){
+				if($blockAction instanceof PlayerBlockActionStopBreak){
+					$actionHandled = $this->handlePlayerActionFromData($blockAction->getActionType(), new BlockPosition(0, 0, 0), 0);
+				}elseif($blockAction instanceof PlayerBlockActionWithBlockInfo){
 					$actionHandled = $this->handlePlayerActionFromData($blockAction->getActionType(), $blockAction->getBlockPosition(), $blockAction->getFace());
 				}
 
@@ -381,12 +396,17 @@ class InGamePacketHandler extends PacketHandler{
 		//haven't changed. Handling these is necessary to ensure the client inventory stays in sync if the server
 		//rejects the transaction. The most common example of this is equipping armor by right-click, which doesn't send
 		//a legacy prediction action for the destination armor slot.
+		$syncedSlots = [];
 		foreach($packet->requestChangedSlots as $containerInfo){
 			foreach($containerInfo->getChangedSlotIndexes() as $netSlot){
 				[$windowId, $slot] = ItemStackContainerIdTranslator::translate($containerInfo->getContainerId(), $this->inventoryManager->getCurrentWindowId(), $netSlot);
+				if(isset($syncedSlots[$windowId][$slot])){
+					continue;
+				}
+				$syncedSlots[$windowId][$slot] = true;
 				$inventoryAndSlot = $this->inventoryManager->locateWindowAndSlot($windowId, $slot);
 				if($inventoryAndSlot !== null){ //trigger the normal slot sync logic
-					$this->inventoryManager->onSlotChange($inventoryAndSlot[0], $inventoryAndSlot[1]);
+					$this->inventoryManager->requestSyncSlot($inventoryAndSlot[0], $inventoryAndSlot[1]);
 				}
 			}
 		}
@@ -492,7 +512,8 @@ class InGamePacketHandler extends PacketHandler{
 		$droppedItem = $sourceSlotItem->pop($droppedCount);
 
 		$builder = new TransactionBuilder();
-		$builder->getInventory($inventory)->setItem($sourceSlot, $sourceSlotItem);
+		$window = $this->inventoryManager->getInventoryWindow($inventory) ?? throw new AssumptionFailedError("This should never happen");
+		$builder->getActionBuilder($window)->setItem($sourceSlot, $sourceSlotItem);
 		$builder->addAction(new DropItemAction($droppedItem));
 
 		$transaction = new InventoryTransaction($this->player, $builder->generateActions());
@@ -525,11 +546,11 @@ class InGamePacketHandler extends PacketHandler{
 				}
 				//TODO: end hack for client spam bug
 
-				self::validateFacing($data->getFace());
+				$face = self::deserializeFacing($data->getFace());
 
 				$blockPos = $data->getBlockPosition();
 				$vBlockPos = new Vector3($blockPos->getX(), $blockPos->getY(), $blockPos->getZ());
-				$this->player->interactBlock($vBlockPos, $data->getFace(), $clickPos);
+				$this->player->interactBlock($vBlockPos, $face, $clickPos);
 				if($data->getClientInteractPrediction() === PredictedResult::SUCCESS){
 					//If the item has an associated blockstate ID, this means it will only place one block.
 					//We can avoid syncing the adjacent blocks of the place position in this case, since that's only
@@ -541,7 +562,7 @@ class InGamePacketHandler extends PacketHandler{
 					$syncAdjacentFace = null;
 					if($data->getItemInHand()->getItemStack()->getBlockRuntimeId() === ItemTranslator::NO_BLOCK_RUNTIME_ID){
 						$this->session->getLogger()->debug("Placing held item might place multiple blocks client-side; doing full adjacent sync");
-						$syncAdjacentFace = $data->getFace();
+						$syncAdjacentFace = $face;
 					}
 					$this->syncBlocksNearby($vBlockPos, $syncAdjacentFace);
 				}
@@ -556,15 +577,15 @@ class InGamePacketHandler extends PacketHandler{
 				if($face === 255){
 					return $this->handleRightClickItemUse();
 				}
-				$item = $this->player->getInventory()->getItemInHand();
+				$item = $this->player->getMainHandItem();
 				if($item instanceof ConsumableItem){
 					return $this->handleHoldToUseItemTransaction();
 				}
-				self::validateFacing($face);
+				$facing = self::deserializeFacing($face);
 				$blockPos = $data->getBlockPosition();
 				$vBlockPos = new Vector3($blockPos->getX(), $blockPos->getY(), $blockPos->getZ());
 				if(!$this->player->breakBlock($vBlockPos)){
-					$this->syncBlocksNearby($vBlockPos, $data->getFace());
+					$this->syncBlocksNearby($vBlockPos, $facing);
 				}
 				return true;
 			case UseItemTransactionData::ACTION_USE_AS_ATTACK:
@@ -572,11 +593,11 @@ class InGamePacketHandler extends PacketHandler{
 					return true;
 				}
 				$face = $data->getFace();
-				if($face !== 255 && in_array($face, Facing::ALL, true)){
+				if($face !== 255 && ($facing = Facing::tryFrom($face)) !== null){
 					$blockPos = $data->getBlockPosition();
 					$vBlockPos = new Vector3($blockPos->getX(), $blockPos->getY(), $blockPos->getZ());
-					if(!$this->player->attackBlock($vBlockPos, $face)){
-						$this->syncBlocksNearby($vBlockPos, $face);
+					if(!$this->player->attackBlock($vBlockPos, $facing)){
+						$this->syncBlocksNearby($vBlockPos, $facing);
 					}
 					return true;
 				}
@@ -602,16 +623,19 @@ class InGamePacketHandler extends PacketHandler{
 	/**
 	 * @throws PacketHandlingException
 	 */
-	private static function validateFacing(int $facing) : void{
-		if(!in_array($facing, Facing::ALL, true)){
+	private static function deserializeFacing(int $facing) : Facing{
+		//TODO: dodgy use of network facing values as internal values here - they may not be the same in the future
+		$case = Facing::tryFrom($facing);
+		if($case === null){
 			throw new PacketHandlingException("Invalid facing value $facing");
 		}
+		return $case;
 	}
 
 	/**
 	 * Syncs blocks nearby to ensure that the client and server agree on the world's blocks after a block interaction.
 	 */
-	private function syncBlocksNearby(Vector3 $blockPos, ?int $face) : void{
+	private function syncBlocksNearby(Vector3 $blockPos, ?Facing $face) : void{
 		if($blockPos->distanceSquared($this->player->getLocation()) < 10000){
 			$blocks = $blockPos->sidesArray();
 			if($face !== null){
@@ -641,6 +665,9 @@ class InGamePacketHandler extends PacketHandler{
 				return false;
 			}
 			$target = $this->player;
+		}elseif($target !== $this->player && !$target->isAlive()){
+			//still around for its death animation, so this isn't a miss, but nothing should touch it either
+			return true;
 		}
 
 		switch($data->getActionType()){
@@ -671,7 +698,7 @@ class InGamePacketHandler extends PacketHandler{
 		$result = match($data->getActionType()){
 			ReleaseItemTransactionData::ACTION_RELEASE,
 			ReleaseItemTransactionData::ACTION_CONSUME => $this->handleHeldItemReleaseOrConsume(),
-			default => $this->player->getInventory()->getItemInHand() instanceof Releasable
+			default => $this->player->getMainHandItem() instanceof Releasable
 				? $this->handleHeldItemReleaseOrConsume()
 				: false,
 		};
@@ -689,7 +716,7 @@ class InGamePacketHandler extends PacketHandler{
 
 	private function handleRightClickItemUse() : bool{
 		if($this->player->isUsingItem()){
-			$held = $this->player->getInventory()->getItemInHand();
+			$held = $this->player->getMainHandItem();
 			if($held instanceof ConsumableItem){
 				if($this->player->getItemUseDuration() < $held->getMinUseDuration()){
 					//the client may send a duplicate click-air in the same tick it started using the item,
@@ -706,7 +733,7 @@ class InGamePacketHandler extends PacketHandler{
 			return true;
 		}
 
-		$item = $this->player->getInventory()->getItemInHand();
+		$item = $this->player->getMainHandItem();
 		if($this->isHoldToUseItem($item)){
 			return $this->handleHoldToUseItemTransaction();
 		}
@@ -722,7 +749,7 @@ class InGamePacketHandler extends PacketHandler{
 	}
 
 	private function handleHoldToUseItemTransaction() : bool{
-		$item = $this->player->getInventory()->getItemInHand();
+		$item = $this->player->getMainHandItem();
 		if($item instanceof ConsumableItem){
 			if($this->player->isUsingItem() || $this->player->isAwaitingConsumableRelease()){
 				return true;
@@ -745,8 +772,7 @@ class InGamePacketHandler extends PacketHandler{
 	}
 
 	private function discardHeldItemUsePredictions() : void{
-		$inventory = $this->player->getInventory();
-		$this->inventoryManager->discardPredictedSlotChange($inventory, $inventory->getHeldItemIndex());
+		$this->inventoryManager->discardPredictedSlotChange($this->player->getInventory(), $this->player->getHotbar()->getSelectedIndex());
 	}
 
 	private function discardHeldItemUsePredictionsIfUsing() : void{
@@ -756,7 +782,7 @@ class InGamePacketHandler extends PacketHandler{
 	}
 
 	private function handleHeldItemReleaseOrConsume() : bool{
-		$item = $this->player->getInventory()->getItemInHand();
+		$item = $this->player->getMainHandItem();
 		if($item instanceof ConsumableItem){
 			if($this->player->consumeHeldItem()){
 				return true;
@@ -873,13 +899,13 @@ class InGamePacketHandler extends PacketHandler{
 		return $this->handlePlayerActionFromData($packet->action, $packet->blockPosition, $packet->face);
 	}
 
-	private function handlePlayerActionFromData(int $action, BlockPosition $blockPosition, int $face) : bool{
+	private function handlePlayerActionFromData(int $action, BlockPosition $blockPosition, int $extraData) : bool{
 		$pos = new Vector3($blockPosition->getX(), $blockPosition->getY(), $blockPosition->getZ());
 
 		switch($action){
 			case PlayerAction::START_BREAK:
 			case PlayerAction::CONTINUE_DESTROY_BLOCK: //destroy the next block while holding down left click
-				self::validateFacing($face);
+				$face = self::deserializeFacing($extraData);
 				if($this->lastBlockAttacked !== null && $blockPosition->equals($this->lastBlockAttacked)){
 					//the client will send CONTINUE_DESTROY_BLOCK for the currently targeted block directly before it
 					//sends PREDICT_DESTROY_BLOCK, but also when it starts to break the block
@@ -908,7 +934,7 @@ class InGamePacketHandler extends PacketHandler{
 				$this->player->stopSleep();
 				break;
 			case PlayerAction::CRACK_BREAK:
-				self::validateFacing($face);
+				$face = self::deserializeFacing($extraData);
 				$this->player->continueBreakBlock($pos, $face);
 				$this->lastBlockAttacked = $blockPosition;
 				$this->player->setUsingItem(false);
@@ -919,8 +945,8 @@ class InGamePacketHandler extends PacketHandler{
 				//in server auth block breaking, we get PREDICT_DESTROY_BLOCK anyway, so this action is redundant
 				break;
 			case PlayerAction::PREDICT_DESTROY_BLOCK:
-				self::validateFacing($face);
 				if(!$this->player->breakBlock($pos)){
+					$face = self::deserializeFacing($extraData);
 					$this->syncBlocksNearby($pos, $face);
 				}
 				$this->lastBlockAttacked = null;
@@ -1017,42 +1043,6 @@ class InGamePacketHandler extends PacketHandler{
 		return false;
 	}
 
-	public function handleAnvilDamage(AnvilDamagePacket $packet) : bool{
-		//the client only tells us that it used an anvil - it can't be trusted to tell us which one, so we only accept
-		//this for the anvil the player currently has open
-		$window = $this->player->getCurrentWindow();
-		if(!($window instanceof AnvilInventory)){
-			return false;
-		}
-
-		$pos = $window->getHolder();
-		$blockPosition = $packet->getBlockPosition();
-		if($pos->getFloorX() !== $blockPosition->getX() || $pos->getFloorY() !== $blockPosition->getY() || $pos->getFloorZ() !== $blockPosition->getZ()){
-			return false;
-		}
-
-		$world = $pos->getWorld();
-		$block = $world->getBlock($pos);
-		if(!($block instanceof Anvil)){
-			return false;
-		}
-
-		if(Utils::getRandomFloat() >= 0.12){
-			return true;
-		}
-
-		if($block->getDamage() >= Anvil::VERY_DAMAGED){
-			if(BlockEventHelper::die($block, VanillaBlocks::AIR())){
-				$world->addSound($pos, new AnvilBreakSound());
-			}
-		}else{
-			$world->setBlock($pos, $block->setDamage($block->getDamage() + 1));
-			$world->addSound($pos, new AnvilUseSound());
-		}
-
-		return true;
-	}
-
 	public function handleSetPlayerGameType(SetPlayerGameTypePacket $packet) : bool{
 		$gameMode = $this->session->getTypeConverter()->protocolGameModeToCore($packet->gamemode);
 		if($gameMode !== $this->player->getGamemode()){
@@ -1080,9 +1070,24 @@ class InGamePacketHandler extends PacketHandler{
 		if($packet->skin->getFullSkinId() === $this->lastRequestedFullSkinId){
 			//TODO: HACK! In 1.19.60, the client sends its skin back to us if we sent it a skin different from the one
 			//it's using. We need to prevent this from causing a feedback loop.
+			$this->pendingSkinPacket = null;
 			$this->session->getLogger()->debug("Refused duplicate skin change request");
 			return true;
 		}
+		if($this->player->getServer()->getTick() - $this->lastSkinChangeTick < self::SKIN_CHANGE_COOLDOWN_TICKS){
+			$this->pendingSkinPacket = $packet;
+			$this->session->getLogger()->debug("Deferred skin change request, the last one was less than " . self::SKIN_CHANGE_COOLDOWN_TICKS . " ticks ago");
+			return true;
+		}
+		return $this->processSkinChange($packet);
+	}
+
+	/**
+	 * @throws PacketHandlingException
+	 */
+	private function processSkinChange(PlayerSkinPacket $packet) : bool{
+		$this->pendingSkinPacket = null;
+		$this->lastSkinChangeTick = $this->player->getServer()->getTick();
 		$this->lastRequestedFullSkinId = $packet->skin->getFullSkinId();
 
 		$this->session->getLogger()->debug("Processing skin change request");
@@ -1129,9 +1134,6 @@ class InGamePacketHandler extends PacketHandler{
 		switch($packet->type){
 			case BookEditPacket::TYPE_REPLACE_PAGE:
 				$text = self::checkBookText($packet->text, "page text", self::PAGE_LENGTH_SOFT_LIMIT_CHARS, WritableBookPage::PAGE_LENGTH_HARD_LIMIT_BYTES, $cancel);
-				if($packet->pageNumber < 0){
-					throw new PacketHandlingException("Page number cannot be negative");
-				}
 				$newBook->setPageText($packet->pageNumber, $text);
 				$modifiedPages[] = $packet->pageNumber;
 				break;
@@ -1153,9 +1155,6 @@ class InGamePacketHandler extends PacketHandler{
 				$modifiedPages[] = $packet->pageNumber;
 				break;
 			case BookEditPacket::TYPE_SWAP_PAGES:
-				if($packet->pageNumber < 0 || $packet->secondaryPageNumber < 0){
-					throw new PacketHandlingException("Page numbers cannot be negative");
-				}
 				if(!$newBook->pageExists($packet->pageNumber) || !$newBook->pageExists($packet->secondaryPageNumber)){
 					//the client will create pages on its own without telling us until it tries to switch them
 					$newBook->addPage(max($packet->pageNumber, $packet->secondaryPageNumber));
@@ -1194,7 +1193,7 @@ class InGamePacketHandler extends PacketHandler{
 		 */
 		$oldPageCount = count($oldBook->getPages());
 		$newPageCount = count($newBook->getPages());
-		if(($newPageCount > $oldPageCount && $newPageCount > 50)){
+		if(($newPageCount > $oldPageCount && $newPageCount > self::MAX_BOOK_PAGES)){
 			$this->session->getLogger()->debug("Cancelled book edit due to adding too many pages (new page count would be $newPageCount)");
 			$cancel = true;
 		}
@@ -1235,6 +1234,38 @@ class InGamePacketHandler extends PacketHandler{
 		}else{
 			throw new PacketHandlingException("Expected either formData or cancelReason to be set in ModalFormResponsePacket");
 		}
+	}
+
+	public function handleServerboundDataStore(ServerboundDataStorePacket $packet) : bool{
+		$update = $packet->getUpdate();
+		if($update->getName() !== NetworkSession::DATA_DRIVEN_UI_DATA_STORE){
+			return false;
+		}
+		$data = $update->getData();
+		$value = match(true){
+			$data instanceof BoolDataStoreUpdateValue => $data->getValue(),
+			$data instanceof DoubleDataStoreUpdateValue => $data->getValue(),
+			$data instanceof StringDataStoreUpdateValue => $data->getValue(),
+			default => throw new PacketHandlingException("Unexpected DataStore value " . $data::class),
+		};
+		return $this->player->onDataDrivenScreenWrite($update->getProperty(), $update->getPath(), $value);
+	}
+
+	public function handleServerboundDataDrivenScreenClosed(ServerboundDataDrivenScreenClosedPacket $packet) : bool{
+		$reason = match($packet->getCloseReason()){
+			ScreenCloseReason::PROGRAMMATIC_CLOSE => DataDrivenScreenCloseReason::Programmatic,
+			//hmm, some protocol libs spell this one with a single m, take both
+			ScreenCloseReason::PROGRAMMATIC_CLOSE_ALL, "programaticcloseall" => DataDrivenScreenCloseReason::ProgrammaticAll,
+			ScreenCloseReason::CLIENT_CANCELED => DataDrivenScreenCloseReason::ClientCanceled,
+			ScreenCloseReason::USER_BUSY => DataDrivenScreenCloseReason::UserBusy,
+			ScreenCloseReason::INVALID_FORM => DataDrivenScreenCloseReason::InvalidForm,
+			default => null,
+		};
+		if($reason === null){
+			$this->session->getLogger()->debug("Unknown data driven screen close reason \"" . $packet->getCloseReason() . "\", treating it as canceled");
+			$reason = DataDrivenScreenCloseReason::ClientCanceled;
+		}
+		return $this->player->onDataDrivenScreenClosed($packet->getFormId(), $reason);
 	}
 
 	public function handleLecternUpdate(LecternUpdatePacket $packet) : bool{

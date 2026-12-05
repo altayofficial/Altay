@@ -25,6 +25,7 @@ declare(strict_types=1);
 
 namespace pocketmine\console;
 
+use pocketmine\command\CommandAliasMap;
 use pocketmine\command\CommandSender;
 use pocketmine\lang\Language;
 use pocketmine\lang\Translatable;
@@ -32,6 +33,7 @@ use pocketmine\permission\DefaultPermissions;
 use pocketmine\permission\PermissibleBase;
 use pocketmine\permission\PermissibleDelegateTrait;
 use pocketmine\Server;
+use pocketmine\utils\MainLogger;
 use pocketmine\utils\Terminal;
 use pocketmine\utils\TextFormat;
 use function explode;
@@ -44,11 +46,14 @@ class ConsoleCommandSender implements CommandSender{
 	/** @phpstan-var positive-int|null */
 	protected ?int $lineHeight = null;
 
+	private CommandAliasMap $commandAliasMap;
+
 	public function __construct(
 		private Server $server,
 		private Language $language
 	){
 		$this->perm = new PermissibleBase([DefaultPermissions::ROOT_CONSOLE => true]);
+		$this->commandAliasMap = new CommandAliasMap();
 	}
 
 	public function getServer() : Server{
@@ -64,8 +69,14 @@ class ConsoleCommandSender implements CommandSender{
 			$message = $this->getLanguage()->translate($message);
 		}
 
+		$logger = $this->server->getLogger();
 		foreach(explode("\n", trim($message), limit: PHP_INT_MAX) as $line){
-			Terminal::writeLine(TextFormat::GREEN . "Command output | " . TextFormat::addBase(TextFormat::WHITE, $line));
+			$line = TextFormat::GREEN . "Command output | " . TextFormat::addBase(TextFormat::WHITE, $line);
+			if($logger instanceof MainLogger){
+				$logger->writeConsoleLine($line);
+			}else{
+				Terminal::writeLine($line);
+			}
 		}
 	}
 
@@ -83,4 +94,6 @@ class ConsoleCommandSender implements CommandSender{
 		}
 		$this->lineHeight = $height;
 	}
+
+	public function getCommandAliasMap() : CommandAliasMap{ return $this->commandAliasMap; }
 }

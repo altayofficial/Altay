@@ -767,11 +767,7 @@ class InGamePacketHandler extends PacketHandler{
 	private function handleHeldItemReleaseOrConsume(bool $clientFinishedUsing) : bool{
 		$item = $this->player->getInventory()->getItemInHand();
 		if($item instanceof ConsumableItem){
-			if($this->player->consumeHeldItem($clientFinishedUsing)){
-				return true;
-			}
-			if($clientFinishedUsing && $this->player->isUsingItem()){
-				//too early even by the real clock - don't cancel, the tick will finish it once the duration is up
+			if($clientFinishedUsing ? $this->player->onClientFinishedUsingHeldItem() : $this->player->consumeHeldItem()){
 				return true;
 			}
 			$this->player->clearAwaitingConsumableRelease();

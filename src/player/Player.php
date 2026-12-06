@@ -1800,48 +1800,68 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	/**
 	 * Consumes the currently-held item.
 	 *
-	 * @param bool $clientFinishedUsing whether the client said it finished using the item, in which case the real time
-	 *                                  it was used for is accepted too
-	 *
 	 * @return bool if the consumption succeeded.
 	 */
-	public function consumeHeldItem(bool $clientFinishedUsing = false) : bool{
+	public function consumeHeldItem() : bool{
 		$slot = $this->inventory->getItemInHand();
 		if($slot instanceof ConsumableItem){
-			//the client counts in real time, so it's always ahead of the tick count when the server is lagging
-			$longEnough = $this->getItemUseDuration() >= $slot->getMinUseDuration() || (
-				$clientFinishedUsing &&
-				$this->startAction !== -1 &&
-				(microtime(true) - $this->startActionTime) * 20 >= $slot->getMinUseDuration() - self::CONSUME_REPORT_LENIENCY_TICKS
-			);
-			if(!$longEnough){
+			if($this->getItemUseDuration() < $slot->getMinUseDuration()){
 				return false;
 			}
 
-			$oldItem = clone $slot;
-
-			$residue = $slot->getResidue();
-			$ev = new PlayerItemConsumeEvent($this, $slot, $residue->isNull() ? [] : [$residue]);
-			if($this->hasItemCooldown($slot)){
-				$ev->cancel();
-			}
-			$ev->call();
-
-			if($ev->isCancelled() || !$this->consumeObject($slot)){
-				return false;
-			}
-
-			$this->setUsingItem(false);
-			$this->resetItemCooldown($oldItem);
-			$this->awaitingConsumableRelease = true;
-
-			$slot->pop();
-			$this->returnItemsFromAction($oldItem, $slot, $ev->getResidue());
-
-			return true;
+			return $this->doConsumeHeldItem($slot);
 		}
 
 		return false;
+	}
+
+	/**
+	 * Called when the client says it finished using the held item.
+	 *
+	 * @return bool false if the use should be cancelled
+	 * @internal
+	 */
+	public function onClientFinishedUsingHeldItem() : bool{
+		$slot = $this->inventory->getItemInHand();
+		if(!$slot instanceof ConsumableItem || !$this->isUsingItem()){
+			return false;
+		}
+
+		//the client counts in real time, so it's always ahead of the tick count when the server is lagging
+		$minDuration = $slot->getMinUseDuration();
+		if(
+			$this->getItemUseDuration() < $minDuration &&
+			(microtime(true) - $this->startActionTime) * 20 < $minDuration - self::CONSUME_REPORT_LENIENCY_TICKS
+		){
+			//too early even by the real clock - keep going, the tick will finish it once the duration is up
+			return true;
+		}
+
+		return $this->doConsumeHeldItem($slot);
+	}
+
+	private function doConsumeHeldItem(Item&ConsumableItem $slot) : bool{
+		$oldItem = clone $slot;
+
+		$residue = $slot->getResidue();
+		$ev = new PlayerItemConsumeEvent($this, $slot, $residue->isNull() ? [] : [$residue]);
+		if($this->hasItemCooldown($slot)){
+			$ev->cancel();
+		}
+		$ev->call();
+
+		if($ev->isCancelled() || !$this->consumeObject($slot)){
+			return false;
+		}
+
+		$this->setUsingItem(false);
+		$this->resetItemCooldown($oldItem);
+		$this->awaitingConsumableRelease = true;
+
+		$slot->pop();
+		$this->returnItemsFromAction($oldItem, $slot, $ev->getResidue());
+
+		return true;
 	}
 
 	/**

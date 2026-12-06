@@ -109,6 +109,9 @@ class Grass extends Opaque{
 		}
 		$world = $this->position->getWorld();
 		if($item instanceof Fertilizer){
+			if(!$world->isInWorld($this->position->getFloorX(), $this->position->getFloorY() + 1, $this->position->getFloorZ())){
+				return false;
+			}
 			$item->pop();
 			TallGrassObject::growGrass($world, $this->position, new Random(mt_rand()), 8, 2);
 

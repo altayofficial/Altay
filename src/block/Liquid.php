@@ -35,7 +35,6 @@ use pocketmine\item\Item;
 use pocketmine\math\Facing;
 use pocketmine\math\Vector3;
 use pocketmine\utils\Utils;
-use pocketmine\world\format\Chunk;
 use pocketmine\world\sound\FizzSound;
 use pocketmine\world\sound\Sound;
 
@@ -326,10 +325,6 @@ abstract class Liquid extends Transparent{
 	}
 
 	protected function flowIntoBlock(Block $block, int $newFlowDecay, bool $falling) : void{
-		$world = $this->position->getWorld();
-		if($world->loadChunk($block->position->getFloorX() >> Chunk::COORD_BIT_SIZE, $block->position->getFloorZ() >> Chunk::COORD_BIT_SIZE) === null){
-			return;
-		}
 		if($this->canFlowInto($block) && !($block instanceof Liquid)){
 			$new = clone $this;
 			$new->falling = $falling;
@@ -338,6 +333,7 @@ abstract class Liquid extends Transparent{
 			$ev = new BlockSpreadEvent($block, $this, $new);
 			$ev->call();
 			if(!$ev->isCancelled()){
+				$world = $this->position->getWorld();
 				if($block->getTypeId() !== BlockTypeIds::AIR){
 					$world->useBreakOn($block->position);
 				}
@@ -376,8 +372,10 @@ abstract class Liquid extends Transparent{
 	}
 
 	protected function canFlowInto(Block $block) : bool{
+		$world = $this->position->getWorld();
 		return
-			$this->position->getWorld()->isInWorld($block->position->x, $block->position->y, $block->position->z) &&
+			$world->isInWorld($block->position->x, $block->position->y, $block->position->z) &&
+			$world->isInLoadedTerrain($block->position) &&
 			$block->canBeFlowedInto() &&
 			!($block instanceof Liquid && $block->isSource()); //TODO: I think this should only be liquids of the same type
 	}

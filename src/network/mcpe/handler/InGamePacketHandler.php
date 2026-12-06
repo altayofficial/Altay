@@ -268,8 +268,13 @@ class InGamePacketHandler extends PacketHandler{
 			}
 			if($inputFlags->get(PlayerAuthInputFlags::START_USING_ITEM)){
 				if(!$this->player->shouldIgnoreChargeableClickAir()){
+					//if the lock was still on, a click-air transaction just before this was refused by it and didn't
+					//start anything, so it's not a duplicate
+					$transactionRefusedByRelease = $this->player->isAwaitingConsumableRelease() &&
+						!$this->player->isUsingItem() &&
+						$this->player->getInventory()->getItemInHand() instanceof ConsumableItem;
 					$this->player->clearAwaitingConsumableRelease();
-					if(!$this->recentlyUsedItemViaTransaction()){
+					if($transactionRefusedByRelease || !$this->recentlyUsedItemViaTransaction()){
 						$this->handleRightClickItemUse();
 					}
 				}

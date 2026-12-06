@@ -59,7 +59,9 @@ final class AcaciaTree extends Tree{
 		$firstBranchHeight = $trunkHeight - 1 - $random->nextRange(0, 3);
 
 		for($yy = 0; $yy <= $firstBranchHeight; ++$yy){
-			$transaction->addBlockAt($x, $y + $yy, $z, $this->trunkBlock);
+			if($this->canOverride($transaction->fetchBlockAt($x, $y + $yy, $z))){
+				$transaction->addBlockAt($x, $y + $yy, $z, $this->trunkBlock);
+			}
 		}
 
 		$mainBranchFacing = Facing::HORIZONTAL[array_rand(Facing::HORIZONTAL)];
@@ -96,7 +98,9 @@ final class AcaciaTree extends Tree{
 				$nextBlockPos = $nextBlockPos->getSide($branchFacing);
 				$diagonalPlaced++;
 			}
-			$transaction->addBlock($nextBlockPos, $this->trunkBlock);
+			if($this->canOverride($transaction->fetchBlock($nextBlockPos))){
+				$transaction->addBlock($nextBlockPos, $this->trunkBlock);
+			}
 		}
 
 		return $nextBlockPos;

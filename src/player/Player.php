@@ -193,6 +193,7 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	private const MAX_REACH_DISTANCE_CREATIVE = 13;
 	private const MAX_REACH_DISTANCE_SURVIVAL = 7;
 	private const MAX_REACH_DISTANCE_ENTITY_INTERACTION = 8;
+	private const CONSUME_REPORT_LENIENCY_TICKS = 3;
 
 	public const DEFAULT_FLIGHT_SPEED_MULTIPLIER = 0.05;
 
@@ -305,6 +306,7 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	protected string $locale = "en_US";
 
 	protected int $startAction = -1;
+	private float $startActionTime = 0.0;
 
 	private int $ignoreChargeableClickAirUntilTick = -1;
 	private bool $awaitingConsumableRelease = false;
@@ -759,6 +761,7 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 
 	public function setUsingItem(bool $value) : void{
 		$this->startAction = $value ? $this->server->getTick() : -1;
+		$this->startActionTime = $value ? microtime(true) : 0.0;
 		$this->networkPropertiesDirty = true;
 	}
 
@@ -1797,12 +1800,21 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	/**
 	 * Consumes the currently-held item.
 	 *
+	 * @param bool $clientFinishedUsing whether the client said it finished using the item, in which case the real time
+	 *                                  it was used for is accepted too
+	 *
 	 * @return bool if the consumption succeeded.
 	 */
-	public function consumeHeldItem() : bool{
+	public function consumeHeldItem(bool $clientFinishedUsing = false) : bool{
 		$slot = $this->inventory->getItemInHand();
 		if($slot instanceof ConsumableItem){
-			if($this->getItemUseDuration() < $slot->getMinUseDuration()){
+			//the client counts in real time, so it's always ahead of the tick count when the server is lagging
+			$longEnough = $this->getItemUseDuration() >= $slot->getMinUseDuration() || (
+				$clientFinishedUsing &&
+				$this->startAction !== -1 &&
+				(microtime(true) - $this->startActionTime) * 20 >= $slot->getMinUseDuration() - self::CONSUME_REPORT_LENIENCY_TICKS
+			);
+			if(!$longEnough){
 				return false;
 			}
 

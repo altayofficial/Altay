@@ -682,10 +682,10 @@ class InGamePacketHandler extends PacketHandler{
 		$this->player->selectHotbarSlot($data->getHotbarSlot());
 
 		$result = match($data->getActionType()){
-			ReleaseItemTransactionData::ACTION_RELEASE,
-			ReleaseItemTransactionData::ACTION_CONSUME => $this->handleHeldItemReleaseOrConsume(),
+			ReleaseItemTransactionData::ACTION_RELEASE => $this->handleHeldItemReleaseOrConsume(false),
+			ReleaseItemTransactionData::ACTION_CONSUME => $this->handleHeldItemReleaseOrConsume(true),
 			default => $this->player->getInventory()->getItemInHand() instanceof Releasable
-				? $this->handleHeldItemReleaseOrConsume()
+				? $this->handleHeldItemReleaseOrConsume(false)
 				: false,
 		};
 
@@ -768,10 +768,14 @@ class InGamePacketHandler extends PacketHandler{
 		}
 	}
 
-	private function handleHeldItemReleaseOrConsume() : bool{
+	private function handleHeldItemReleaseOrConsume(bool $clientFinishedUsing) : bool{
 		$item = $this->player->getInventory()->getItemInHand();
 		if($item instanceof ConsumableItem){
-			if($this->player->consumeHeldItem()){
+			if($this->player->consumeHeldItem($clientFinishedUsing)){
+				return true;
+			}
+			if($clientFinishedUsing && $this->player->isUsingItem()){
+				//too early even by the real clock - don't cancel, the tick will finish it once the duration is up
 				return true;
 			}
 			$this->player->clearAwaitingConsumableRelease();

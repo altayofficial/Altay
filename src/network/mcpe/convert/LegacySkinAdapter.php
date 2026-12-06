@@ -37,6 +37,7 @@ use function random_bytes;
 use function str_ends_with;
 use function str_repeat;
 use function strlen;
+use function substr_count;
 use const JSON_THROW_ON_ERROR;
 
 class LegacySkinAdapter implements SkinAdapter{
@@ -92,7 +93,14 @@ class LegacySkinAdapter implements SkinAdapter{
 			throw new InvalidSkinException("Missing geometry name field");
 		}
 
-		$skin = new Skin($data->getSkinId(), $data->getSkinImage()->getData(), $capeData, $geometryName, $data->getGeometryData());
+		$geometryData = $data->getGeometryData();
+		$denseLength = strlen($geometryData) - substr_count($geometryData, " ") - substr_count($geometryData, "
+") - substr_count($geometryData, "") - substr_count($geometryData, "	");
+		if($denseLength > self::MAX_GEOMETRY_DATA_LENGTH * 2){
+			throw new InvalidSkinException("Geometry data must be at most " . self::MAX_GEOMETRY_DATA_LENGTH . " bytes once minified, but have $denseLength bytes without whitespace");
+		}
+
+		$skin = new Skin($data->getSkinId(), $data->getSkinImage()->getData(), $capeData, $geometryName, $geometryData);
 		$geometryLength = strlen($skin->getGeometryData());
 		if($geometryLength > self::MAX_GEOMETRY_DATA_LENGTH){
 			throw new InvalidSkinException("Geometry data must be at most " . self::MAX_GEOMETRY_DATA_LENGTH . " bytes once minified, but have $geometryLength bytes");

@@ -30,6 +30,7 @@ use pocketmine\math\Facing;
 use pocketmine\math\Vector3;
 use pocketmine\utils\Random;
 use pocketmine\world\BlockTransaction;
+use pocketmine\world\ChunkManager;
 use function abs;
 use function array_rand;
 
@@ -38,6 +39,7 @@ final class AcaciaTree extends Tree{
 
 	private ?Vector3 $mainBranchTip = null;
 	private ?Vector3 $secondBranchTip = null;
+	private bool $obstructed = false;
 
 	public function __construct(){
 		parent::__construct(
@@ -47,12 +49,19 @@ final class AcaciaTree extends Tree{
 		);
 	}
 
+	public function getBlockTransaction(ChunkManager $world, int $x, int $y, int $z, Random $random) : ?BlockTransaction{
+		$transaction = parent::getBlockTransaction($world, $x, $y, $z, $random);
+		return $this->obstructed ? null : $transaction;
+	}
+
 	protected function generateTrunkHeight(Random $random) : int{
 		//50% chance of 2 extra blocks, 33% chance 1 or 3, 17% chance 0 or 4
 		return self::MIN_HEIGHT + $random->nextRange(0, 2) + $random->nextRange(0, 2);
 	}
 
 	protected function placeTrunk(int $x, int $y, int $z, Random $random, int $trunkHeight, BlockTransaction $transaction) : void{
+		$this->obstructed = false;
+
 		// The base dirt block
 		$transaction->addBlockAt($x, $y - 1, $z, VanillaBlocks::DIRT());
 
@@ -61,6 +70,8 @@ final class AcaciaTree extends Tree{
 		for($yy = 0; $yy <= $firstBranchHeight; ++$yy){
 			if($this->canOverride($transaction->fetchBlockAt($x, $y + $yy, $z))){
 				$transaction->addBlockAt($x, $y + $yy, $z, $this->trunkBlock);
+			}else{
+				$this->obstructed = true;
 			}
 		}
 
@@ -100,6 +111,8 @@ final class AcaciaTree extends Tree{
 			}
 			if($this->canOverride($transaction->fetchBlock($nextBlockPos))){
 				$transaction->addBlock($nextBlockPos, $this->trunkBlock);
+			}else{
+				$this->obstructed = true;
 			}
 		}
 

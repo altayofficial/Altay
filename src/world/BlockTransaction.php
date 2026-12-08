@@ -28,6 +28,7 @@ namespace pocketmine\world;
 use pocketmine\block\Block;
 use pocketmine\math\Vector3;
 use pocketmine\utils\Utils;
+use pocketmine\world\format\Chunk;
 
 class BlockTransaction{
 	/**
@@ -44,7 +45,12 @@ class BlockTransaction{
 
 	public function __construct(private ChunkManager $world){
 		$this->addValidator(static function(ChunkManager $world, int $x, int $y, int $z) : bool{
-			return $world->isInWorld($x, $y, $z);
+			if(!$world->isInWorld($x, $y, $z)){
+				return false;
+			}
+			$chunkX = $x >> Chunk::COORD_BIT_SIZE;
+			$chunkZ = $z >> Chunk::COORD_BIT_SIZE;
+			return ($world instanceof World ? $world->loadChunk($chunkX, $chunkZ) : $world->getChunk($chunkX, $chunkZ)) !== null;
 		});
 	}
 

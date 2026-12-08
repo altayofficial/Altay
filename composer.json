@@ -42,7 +42,7 @@
       "altayofficial/network": "~1.6.6",
       "altayofficial/snooze": "^0.5.1",
       "altayofficial/webrtc": "^1.9.7",
-      "altayofficial/worldupgraderschemas": "dev-bedrock-1.26.70",
+      "altayofficial/worldupgraderschemas": "~1.20.0+bedrock-1.26.70",
       "netresearch/jsonmapper": "~v5.0.0",
       "pocketmine/callback-validator": "~1.0.4",
       "ramsey/uuid": "~4.9.0",

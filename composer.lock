@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ef0b992fe231cd2625e1722f6e035e5d",
+    "content-hash": "4190a4e8a205d196bfb410f93f2d96ce",
     "packages": [
         {
             "name": "adhocore/json-comment",
@@ -622,16 +622,16 @@
         },
         {
             "name": "altayofficial/worldupgraderschemas",
-            "version": "dev-bedrock-1.26.70",
+            "version": "1.20.0+bedrock-1.26.70",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/WorldUpgraderSchemas.git",
-                "reference": "3b1de609257aa56059bc56424237f9e56ef64870"
+                "reference": "49e30a3bfa70bedc9eee7b111a544b5cbdd85c65"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/WorldUpgraderSchemas/zipball/3b1de609257aa56059bc56424237f9e56ef64870",
-                "reference": "3b1de609257aa56059bc56424237f9e56ef64870",
+                "url": "https://api.github.com/repos/altayofficial/WorldUpgraderSchemas/zipball/49e30a3bfa70bedc9eee7b111a544b5cbdd85c65",
+                "reference": "49e30a3bfa70bedc9eee7b111a544b5cbdd85c65",
                 "shasum": ""
             },
             "type": "library",
@@ -642,10 +642,10 @@
             "description": "JSON schemas for upgrading worlds",
             "support": {
                 "issues": "https://github.com/altayofficial/WorldUpgraderSchemas/issues",
-                "source": "https://github.com/altayofficial/WorldUpgraderSchemas/tree/bedrock-1.26.70"
+                "source": "https://github.com/altayofficial/WorldUpgraderSchemas/tree/1.20.0+bedrock-1.26.70"
             },
-            "time": "2026-11-10T17:49:22+00:00",
-            "published-time": "2026-11-10T17:49:28+00:00"
+            "time": "2026-12-07T19:31:16+00:00",
+            "published-time": "2026-12-08T17:25:58+00:00"
         },
         {
             "name": "brick/math",
@@ -3855,9 +3855,7 @@
     ],
     "aliases": [],
     "minimum-stability": "stable",
-    "stability-flags": {
-        "altayofficial/worldupgraderschemas": 20
-    },
+    "stability-flags": {},
     "prefer-stable": false,
     "prefer-lowest": false,
     "platform": {

@@ -161,6 +161,12 @@ class Bamboo extends Transparent{
 		if(!$world->getBlock($this->position->up())->canBeReplaced()){
 			return false;
 		}
+		for($i = 2; $i <= $growAmount; ++$i){
+			if(!$world->getBlock($this->position->up($i))->canBeReplaced()){
+				$growAmount = $i - 1;
+				break;
+			}
+		}
 
 		$height = 1;
 		while($world->getBlock($this->position->subtract(0, $height, 0))->hasSameTypeId($this)){

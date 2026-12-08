@@ -38,6 +38,7 @@ use function gettype;
 use function is_array;
 use function is_object;
 use function json_decode;
+use const CURLOPT_SSL_VERIFYPEER;
 use const JSON_THROW_ON_ERROR;
 
 class FetchAuthKeysTask extends AsyncTask{
@@ -101,7 +102,7 @@ class FetchAuthKeysTask extends AsyncTask{
 	 */
 	private static function fetchURL(string $url, int $expectedCode) : InternetRequestResult{
 		try{
-			$result = Internet::simpleCurl($url);
+			$result = Internet::simpleCurl($url, extraOpts: [CURLOPT_SSL_VERIFYPEER => true]);
 			if($result->getCode() !== $expectedCode){
 				throw new \RuntimeException("Unexpected HTTP response code accessing \"$url\": " . $result->getCode());
 			}

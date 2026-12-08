@@ -52,11 +52,14 @@ use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
 use function base64_decode;
 use function chr;
+use function count;
 use function gettype;
+use function is_array;
 use function is_object;
 use function json_decode;
 use function md5;
 use function ord;
+use function strlen;
 use function substr;
 use const JSON_THROW_ON_ERROR;
 
@@ -65,6 +68,15 @@ use const JSON_THROW_ON_ERROR;
  */
 class LoginPacketHandler extends PacketHandler{
 	use PacketViolationWarningTrait;
+
+	/**
+	 * The auth info holds a token of a few kilobytes. It is decoded here and then again by a login worker, which
+	 * has far less memory to do it with, so it must not be as large as a client likes.
+	 */
+	private const MAX_AUTH_INFO_LENGTH = 256 * 1024;
+	private const MAX_CLIENT_DATA_LIST_LENGTH = 256;
+	//the client sends 4 per tint, and these multiply with the tint count
+	private const MAX_PIECE_TINT_COLORS = 16;
 
 	/**
 	 * @phpstan-param \Closure(PlayerInfo) : void $playerInfoConsumer
@@ -86,6 +98,9 @@ class LoginPacketHandler extends PacketHandler{
 	}
 
 	public function handleLogin(LoginPacket $packet) : bool{
+		if(strlen($packet->authInfoJson) > self::MAX_AUTH_INFO_LENGTH){
+			throw new PacketHandlingException("Auth info must be at most " . self::MAX_AUTH_INFO_LENGTH . " bytes, but have " . strlen($packet->authInfoJson) . " bytes");
+		}
 		$authInfo = $this->parseAuthInfo($packet->authInfoJson);
 
 		if($authInfo->AuthenticationType === AuthenticationType::FULL->value){
@@ -286,6 +301,34 @@ class LoginPacketHandler extends PacketHandler{
 	}
 
 	/**
+	 * @param mixed[] $claims
+	 *
+	 * @throws PacketHandlingException
+	 */
+	private static function checkClientDataLists(array $claims) : void{
+		foreach(["AnimatedImageData", "PersonaPieces", "PieceTintColors"] as $name){
+			self::checkClientDataList($claims[$name] ?? null, $name, self::MAX_CLIENT_DATA_LIST_LENGTH);
+		}
+		$tints = $claims["PieceTintColors"] ?? null;
+		if(is_array($tints)){
+			foreach($tints as $tint){
+				if(is_array($tint)){
+					self::checkClientDataList($tint["Colors"] ?? null, "PieceTintColors.Colors", self::MAX_PIECE_TINT_COLORS);
+				}
+			}
+		}
+	}
+
+	/**
+	 * @throws PacketHandlingException
+	 */
+	private static function checkClientDataList(mixed $list, string $name, int $max) : void{
+		if(is_array($list) && count($list) > $max){
+			throw new PacketHandlingException("Too many elements in $name (" . count($list) . "), at most $max are accepted");
+		}
+	}
+
+	/**
 	 * @throws PacketHandlingException
 	 */
 	protected function parseClientData(string $clientDataJwt) : ClientData{
@@ -294,6 +337,7 @@ class LoginPacketHandler extends PacketHandler{
 		}catch(JwtException $e){
 			throw PacketHandlingException::wrap($e);
 		}
+		self::checkClientDataLists($clientDataClaims);
 
 		$mapper = $this->defaultJsonMapper("ClientData JWT body");
 		try{

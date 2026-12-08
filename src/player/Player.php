@@ -110,6 +110,7 @@ use pocketmine\lang\KnownTranslationFactory;
 use pocketmine\lang\Language;
 use pocketmine\lang\Translatable;
 use pocketmine\math\Vector3;
+use pocketmine\math\VoxelRayTrace;
 use pocketmine\nbt\tag\CompoundTag;
 use pocketmine\nbt\tag\IntTag;
 use pocketmine\network\mcpe\NetworkSession;
@@ -155,6 +156,7 @@ use function count;
 use function explode;
 use function floor;
 use function get_class;
+use function is_finite;
 use function max;
 use function mb_strlen;
 use function microtime;
@@ -2055,6 +2057,9 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 		if(!$this->canInteract($entity->getLocation(), self::MAX_REACH_DISTANCE_ENTITY_INTERACTION)){
 			$this->logger->debug("Cancelled attack of entity " . $entity->getId() . " due to not currently being interactable");
 			$ev->cancel();
+		}elseif(!$this->canSeeAnyPartOf($entity)){
+			$this->logger->debug("Cancelled attack of entity " . $entity->getId() . " due to blocks being in the way");
+			$ev->cancel();
 		}elseif($this->isSpectator() || ($entity instanceof Player && !$this->server->getConfigGroup()->getConfigBool(ServerProperties::PVP))){
 			$ev->cancel();
 		}
@@ -2125,6 +2130,53 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	}
 
 	/**
+	 * Returns whether there are no blocks between the player's eyes and the part of the entity it clicked on.
+	 */
+	private function canSeeEntity(Entity $entity, Vector3 $clickPos) : bool{
+		$bb = $entity->getBoundingBox();
+		$target = is_finite($clickPos->x) && is_finite($clickPos->y) && is_finite($clickPos->z) && $bb->expandedCopy(0.1, 0.1, 0.1)->isVectorInside($clickPos) ?
+			$clickPos :
+			new Vector3(($bb->minX + $bb->maxX) / 2, ($bb->minY + $bb->maxY) / 2, ($bb->minZ + $bb->maxZ) / 2);
+
+		$start = $this->getEyePos();
+		if($start->equals($target)){
+			return true;
+		}
+
+		$world = $this->getWorld();
+		foreach(VoxelRayTrace::betweenPoints($start, $target) as $pos){
+			$maxY = (int) $pos->y + 1;
+			foreach($world->getBlockAt((int) $pos->x, (int) $pos->y, (int) $pos->z)->getCollisionBoxes() as $box){
+				if($box->maxY > $maxY){
+					$box = clone $box;
+					$box->maxY = $maxY;
+				}
+				if($box->calculateIntercept($start, $target) !== null){
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Attacks don't tell us where the entity was hit, so this checks its middle, head and feet. Someone peeking
+	 * round a corner can be hit as long as one of those can be seen.
+	 */
+	private function canSeeAnyPartOf(Entity $entity) : bool{
+		$bb = $entity->getBoundingBox();
+		$x = ($bb->minX + $bb->maxX) / 2;
+		$z = ($bb->minZ + $bb->maxZ) / 2;
+		foreach([($bb->minY + $bb->maxY) / 2, $bb->maxY - 0.05, $bb->minY + 0.05] as $y){
+			if($this->canSeeEntity($entity, new Vector3($x, $y, $z))){
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Interacts with the given entity using the currently-held item.
 	 */
 	public function interactEntity(Entity $entity, Vector3 $clickPos) : bool{
@@ -2132,6 +2184,9 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 
 		if(!$this->canInteract($entity->getLocation(), self::MAX_REACH_DISTANCE_ENTITY_INTERACTION)){
 			$this->logger->debug("Cancelled interaction with entity " . $entity->getId() . " due to not currently being interactable");
+			$ev->cancel();
+		}elseif(!$this->canSeeEntity($entity, $clickPos)){
+			$this->logger->debug("Cancelled interaction with entity " . $entity->getId() . " due to blocks being in the way");
 			$ev->cancel();
 		}
 
@@ -2713,7 +2768,8 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	}
 
 	public function attack(EntityDamageEvent $source) : void{
-		if(!$this->isAlive()){
+		if(!$this->isAlive() || $this->isFlaggedForDespawn()){
+			//a player who just left stays in the world until the end of the tick, but has already been saved
 			return;
 		}
 

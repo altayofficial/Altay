@@ -57,7 +57,7 @@ class EnderChest extends Transparent implements HorizontalFacing{
 			$enderChest = $this->position->getWorld()->getTile($this->position);
 			if($enderChest instanceof TileEnderChest && $this->getSide(Facing::UP)->isTransparent()){
 				$enderChest->setViewerCount($enderChest->getViewerCount() + 1);
-				$player->setCurrentWindow(new EnderChestInventory($this->position, $player->getEnderInventory()));
+				$player->setCurrentWindow(new EnderChestInventory($this->position, $player->getEnderInventory(), $enderChest));
 			}
 		}
 

@@ -70,9 +70,9 @@ class ShapelessRecipe implements CraftingRecipe{
 	}
 
 	public function getResultsFor(CraftingGrid $grid) : array{
-		$results = $this->getResults();
-		CraftingResultTransfer::transferContainerNamedTag($grid->getContents(), $results);
-		return $results;
+		//What a result inherits from a container being crafted with (a shulker box that is dyed) is copied
+		//from the items the craft consumes, where they are known. The grid may hold anything else too
+		return $this->getResults();
 	}
 
 	public function getType() : ShapelessRecipeType{

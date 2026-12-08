@@ -200,6 +200,8 @@ class Chest extends Spawnable implements Container, Nameable{
 			return false;
 		}
 
+		$this->doubleInventory?->removeAllViewers();
+
 		$tile = $this->getPair();
 		$this->pairX = $this->pairZ = null;
 

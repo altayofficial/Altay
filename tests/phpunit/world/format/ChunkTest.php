@@ -44,4 +44,13 @@ class ChunkTest extends TestCase{
 		self::assertNotSame($chunk->getBiomeId(0, 0, 0), $chunk2->getBiomeId(0, 0, 0));
 		self::assertNotSame($chunk->getHeightMap(0, 0), $chunk2->getHeightMap(0, 0));
 	}
+
+	public function testCloneDropsSerializedTerrain() : void{
+		$chunk = new Chunk([], false);
+		$chunk->setSerializedTerrain("terrain");
+
+		$chunk2 = clone $chunk;
+		self::assertNull($chunk2->getSerializedTerrain());
+		self::assertSame("terrain", $chunk->getSerializedTerrain());
+	}
 }

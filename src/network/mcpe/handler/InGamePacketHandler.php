@@ -25,14 +25,10 @@ declare(strict_types=1);
 
 namespace pocketmine\network\mcpe\handler;
 
-use pocketmine\block\Anvil;
 use pocketmine\block\BaseSign;
-use pocketmine\block\inventory\AnvilInventory;
 use pocketmine\block\Lectern;
 use pocketmine\block\tile\Sign;
-use pocketmine\block\utils\BlockEventHelper;
 use pocketmine\block\utils\SignText;
-use pocketmine\block\VanillaBlocks;
 use pocketmine\entity\Attribute;
 use pocketmine\entity\InvalidSkinException;
 use pocketmine\entity\Living;
@@ -111,8 +107,6 @@ use pocketmine\utils\Limits;
 use pocketmine\utils\TextFormat;
 use pocketmine\utils\Utils;
 use pocketmine\world\format\Chunk;
-use pocketmine\world\sound\AnvilBreakSound;
-use pocketmine\world\sound\AnvilUseSound;
 use function array_push;
 use function count;
 use function fmod;
@@ -133,6 +127,7 @@ use const JSON_THROW_ON_ERROR;
 /**
  * This handler handles packets related to general gameplay.
  */
+#[SilentDiscard(AnvilDamagePacket::class, comment: "Anvil repairs aren't implemented, so the client can't have used one")]
 #[SilentDiscard(ActorEventPacket::class, comment: "Not needed")]
 #[SilentDiscard(LevelSoundEventPacket::class, comment: "Sounds are always handled server side")]
 #[SilentDiscard(MobArmorEquipmentPacket::class, comment: "Not needed")]
@@ -152,8 +147,11 @@ class InGamePacketHandler extends PacketHandler{
 	//allowing input beyond 256 chars. Use a slightly higher bounded soft limit to
 	//prevent rejected edits while still mitigating book-bomb attacks
 	private const PAGE_LENGTH_SOFT_LIMIT_CHARS = 512;
+	private const MAX_BOOK_PAGES = 50;
 
 	private const RIGHT_CLICK_ITEM_USE_DEDUP_TICKS = 2;
+
+	private const SKIN_CHANGE_COOLDOWN_TICKS = 100;
 
 	protected float $lastRightClickTime = 0.0;
 	protected ?UseItemTransactionData $lastRightClickData = null;
@@ -172,6 +170,10 @@ class InGamePacketHandler extends PacketHandler{
 	public bool $forceMoveSync = false;
 
 	protected ?string $lastRequestedFullSkinId = null;
+
+	private int $lastSkinChangeTick = -1000;
+
+	private ?PlayerSkinPacket $pendingSkinPacket = null;
 
 	public function __construct(
 		private Player $player,
@@ -198,6 +200,10 @@ class InGamePacketHandler extends PacketHandler{
 	}
 
 	public function handlePlayerAuthInput(PlayerAuthInputPacket $packet) : bool{
+		if($this->pendingSkinPacket !== null && $this->player->getServer()->getTick() - $this->lastSkinChangeTick >= self::SKIN_CHANGE_COOLDOWN_TICKS){
+			$this->processSkinChange($this->pendingSkinPacket);
+		}
+
 		$rawPos = $packet->getPosition();
 		$rawYaw = $packet->getYaw();
 		$rawPitch = $packet->getPitch();
@@ -263,8 +269,13 @@ class InGamePacketHandler extends PacketHandler{
 			}
 			if($inputFlags->get(PlayerAuthInputFlags::START_USING_ITEM)){
 				if(!$this->player->shouldIgnoreChargeableClickAir()){
+					//if the lock was still on, a click-air transaction just before this was refused by it and didn't
+					//start anything, so it's not a duplicate
+					$transactionRefusedByRelease = $this->player->isAwaitingConsumableRelease() &&
+						!$this->player->isUsingItem() &&
+						$this->player->getInventory()->getItemInHand() instanceof ConsumableItem;
 					$this->player->clearAwaitingConsumableRelease();
-					if(!$this->recentlyUsedItemViaTransaction()){
+					if($transactionRefusedByRelease || !$this->recentlyUsedItemViaTransaction()){
 						$this->handleRightClickItemUse();
 					}
 				}
@@ -382,9 +393,14 @@ class InGamePacketHandler extends PacketHandler{
 		//haven't changed. Handling these is necessary to ensure the client inventory stays in sync if the server
 		//rejects the transaction. The most common example of this is equipping armor by right-click, which doesn't send
 		//a legacy prediction action for the destination armor slot.
+		$syncedSlots = [];
 		foreach($packet->requestChangedSlots as $containerInfo){
 			foreach($containerInfo->getChangedSlotIndexes() as $netSlot){
 				[$windowId, $slot] = ItemStackContainerIdTranslator::translate($containerInfo->getContainerId(), $this->inventoryManager->getCurrentWindowId(), $netSlot);
+				if(isset($syncedSlots[$windowId][$slot])){
+					continue;
+				}
+				$syncedSlots[$windowId][$slot] = true;
 				$inventoryAndSlot = $this->inventoryManager->locateWindowAndSlot($windowId, $slot);
 				if($inventoryAndSlot !== null){ //trigger the normal slot sync logic
 					$this->inventoryManager->onSlotChange($inventoryAndSlot[0], $inventoryAndSlot[1]);
@@ -1020,42 +1036,6 @@ class InGamePacketHandler extends PacketHandler{
 		return false;
 	}
 
-	public function handleAnvilDamage(AnvilDamagePacket $packet) : bool{
-		//the client only tells us that it used an anvil - it can't be trusted to tell us which one, so we only accept
-		//this for the anvil the player currently has open
-		$window = $this->player->getCurrentWindow();
-		if(!($window instanceof AnvilInventory)){
-			return false;
-		}
-
-		$pos = $window->getHolder();
-		$blockPosition = $packet->getBlockPosition();
-		if($pos->getFloorX() !== $blockPosition->getX() || $pos->getFloorY() !== $blockPosition->getY() || $pos->getFloorZ() !== $blockPosition->getZ()){
-			return false;
-		}
-
-		$world = $pos->getWorld();
-		$block = $world->getBlock($pos);
-		if(!($block instanceof Anvil)){
-			return false;
-		}
-
-		if(Utils::getRandomFloat() >= 0.12){
-			return true;
-		}
-
-		if($block->getDamage() >= Anvil::VERY_DAMAGED){
-			if(BlockEventHelper::die($block, VanillaBlocks::AIR())){
-				$world->addSound($pos, new AnvilBreakSound());
-			}
-		}else{
-			$world->setBlock($pos, $block->setDamage($block->getDamage() + 1));
-			$world->addSound($pos, new AnvilUseSound());
-		}
-
-		return true;
-	}
-
 	public function handleSetPlayerGameType(SetPlayerGameTypePacket $packet) : bool{
 		$gameMode = $this->session->getTypeConverter()->protocolGameModeToCore($packet->gamemode);
 		if($gameMode !== $this->player->getGamemode()){
@@ -1083,9 +1063,24 @@ class InGamePacketHandler extends PacketHandler{
 		if($packet->skin->getFullSkinId() === $this->lastRequestedFullSkinId){
 			//TODO: HACK! In 1.19.60, the client sends its skin back to us if we sent it a skin different from the one
 			//it's using. We need to prevent this from causing a feedback loop.
+			$this->pendingSkinPacket = null;
 			$this->session->getLogger()->debug("Refused duplicate skin change request");
 			return true;
 		}
+		if($this->player->getServer()->getTick() - $this->lastSkinChangeTick < self::SKIN_CHANGE_COOLDOWN_TICKS){
+			$this->pendingSkinPacket = $packet;
+			$this->session->getLogger()->debug("Deferred skin change request, the last one was less than " . self::SKIN_CHANGE_COOLDOWN_TICKS . " ticks ago");
+			return true;
+		}
+		return $this->processSkinChange($packet);
+	}
+
+	/**
+	 * @throws PacketHandlingException
+	 */
+	private function processSkinChange(PlayerSkinPacket $packet) : bool{
+		$this->pendingSkinPacket = null;
+		$this->lastSkinChangeTick = $this->player->getServer()->getTick();
 		$this->lastRequestedFullSkinId = $packet->skin->getFullSkinId();
 
 		$this->session->getLogger()->debug("Processing skin change request");
@@ -1132,9 +1127,6 @@ class InGamePacketHandler extends PacketHandler{
 		switch($packet->type){
 			case BookEditPacket::TYPE_REPLACE_PAGE:
 				$text = self::checkBookText($packet->text, "page text", self::PAGE_LENGTH_SOFT_LIMIT_CHARS, WritableBookPage::PAGE_LENGTH_HARD_LIMIT_BYTES, $cancel);
-				if($packet->pageNumber < 0){
-					throw new PacketHandlingException("Page number cannot be negative");
-				}
 				$newBook->setPageText($packet->pageNumber, $text);
 				$modifiedPages[] = $packet->pageNumber;
 				break;
@@ -1156,9 +1148,6 @@ class InGamePacketHandler extends PacketHandler{
 				$modifiedPages[] = $packet->pageNumber;
 				break;
 			case BookEditPacket::TYPE_SWAP_PAGES:
-				if($packet->pageNumber < 0 || $packet->secondaryPageNumber < 0){
-					throw new PacketHandlingException("Page numbers cannot be negative");
-				}
 				if(!$newBook->pageExists($packet->pageNumber) || !$newBook->pageExists($packet->secondaryPageNumber)){
 					//the client will create pages on its own without telling us until it tries to switch them
 					$newBook->addPage(max($packet->pageNumber, $packet->secondaryPageNumber));
@@ -1197,7 +1186,7 @@ class InGamePacketHandler extends PacketHandler{
 		 */
 		$oldPageCount = count($oldBook->getPages());
 		$newPageCount = count($newBook->getPages());
-		if(($newPageCount > $oldPageCount && $newPageCount > 50)){
+		if(($newPageCount > $oldPageCount && $newPageCount > self::MAX_BOOK_PAGES)){
 			$this->session->getLogger()->debug("Cancelled book edit due to adding too many pages (new page count would be $newPageCount)");
 			$cancel = true;
 		}

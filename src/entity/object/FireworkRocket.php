@@ -169,9 +169,11 @@ class FireworkRocket extends Entity implements Explosive, NeverSavedWithChunkEnt
 				$height = $entity->getBoundingBox()->getYLength();
 				for($i = 0; $i < 2; $i++){
 					$target = $position->add(0, 0.5 * $i * $height, 0);
-					foreach(VoxelRayTrace::betweenPoints($this->location, $target) as $blockPos){
-						if($world->getBlock($blockPos)->calculateIntercept($this->location, $target) !== null){
-							continue 2; //obstruction, try another path
+					if(!$target->equals($this->location)){
+						foreach(VoxelRayTrace::betweenPoints($this->location, $target) as $blockPos){
+							if($world->getBlock($blockPos)->calculateIntercept($this->location, $target) !== null){
+								continue 2; //obstruction, try another path
+							}
 						}
 					}
 

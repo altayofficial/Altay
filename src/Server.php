@@ -56,6 +56,7 @@ use pocketmine\network\mcpe\auth\AuthKeyProvider;
 use pocketmine\network\mcpe\compression\CompressBatchPromise;
 use pocketmine\network\mcpe\compression\CompressBatchTask;
 use pocketmine\network\mcpe\compression\Compressor;
+use pocketmine\network\mcpe\compression\CompressorTiers;
 use pocketmine\network\mcpe\compression\ZlibCompressor;
 use pocketmine\network\mcpe\compression\ZstdCompressor;
 use pocketmine\network\mcpe\convert\TypeConverter;
@@ -283,6 +284,7 @@ class Server {
 	private bool $networkCompressionAsync = true;
 	private int $networkCompressionAsyncThreshold = self::DEFAULT_ASYNC_COMPRESSION_THRESHOLD;
 	private Compressor $networkCompressor;
+	private ?CompressorTiers $networkCompressorTiers = null;
 
 	private Language $language;
 	private bool $forceLanguage = false;
@@ -959,6 +961,13 @@ class Server {
 				new ZstdCompressor($level, $netCompressionThreshold, ZstdCompressor::DEFAULT_MAX_DECOMPRESSION_SIZE) :
 				new ZlibCompressor($level, $netCompressionThreshold, ZlibCompressor::DEFAULT_MAX_DECOMPRESSION_SIZE);
 			$this->networkCompressor = $useZstd ? $makeCompressor($netCompressionLevel) : ZlibCompressor::getInstance();
+			if($this->configGroup->getPropertyBool(Yml::NETWORK_DYNAMIC_COMPRESSION, false)){
+				$this->networkCompressorTiers = new CompressorTiers(
+					$makeCompressor(CompressorTiers::FAST_LEVEL),
+					$this->networkCompressor,
+					$makeCompressor(max($netCompressionLevel, CompressorTiers::SMALL_LEVEL))
+				);
+			}
 
 			$this->networkCompressionAsync = $this->configGroup->getPropertyBool(Yml::NETWORK_ASYNC_COMPRESSION, true);
 			$this->networkCompressionAsyncThreshold = max(
@@ -2076,6 +2085,13 @@ class Server {
 	 */
 	public function getNetworkCompressor() : Compressor{
 		return $this->networkCompressor;
+	}
+
+	/**
+	 * Null unless network.dynamic-compression is on.
+	 */
+	public function getNetworkCompressorTiers() : ?CompressorTiers{
+		return $this->networkCompressorTiers;
 	}
 
 	public function getMemoryManager() : MemoryManager{

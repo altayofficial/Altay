@@ -98,7 +98,8 @@ class TransportNetworkInterface implements AdvancedNetworkInterface, TransportLi
 			$this->typeConverter,
 			$session->getAddress(),
 			$session->getPort(),
-			$session->getAuthenticatedPublicKey()
+			$session->getAuthenticatedPublicKey(),
+			$this->server->getNetworkCompressorTiers()
 		);
 		$this->sessions[$session->getId()] = $networkSession;
 		$this->transportSessions[$session->getId()] = $session;

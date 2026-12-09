@@ -131,6 +131,8 @@ network:
   #Compression level used when sending batched packets. Higher = more CPU, less bandwidth usage
   #1 to 9 for zlib, 1 to 22 for zstd
   compression-level: 6
+  #Pick each player's compression level from their ping: low ping saves CPU, high ping saves bandwidth
+  dynamic-compression: false
   #Use AsyncTasks for compression during the main game session. Increases latency, but may reduce main thread load
   async-compression: false
   #Threshold for async compression, in bytes. Only packets larger than this will be compressed asynchronously

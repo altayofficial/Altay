@@ -46,7 +46,9 @@ use pocketmine\network\FilterNoisyPacketException;
 use pocketmine\network\mcpe\cache\ChunkCache;
 use pocketmine\network\mcpe\cache\EncodedPacketCache;
 use pocketmine\network\mcpe\compression\CompressBatchPromise;
+use pocketmine\network\mcpe\compression\CompressionTierSelector;
 use pocketmine\network\mcpe\compression\Compressor;
+use pocketmine\network\mcpe\compression\CompressorTiers;
 use pocketmine\network\mcpe\compression\DecompressionException;
 use pocketmine\network\mcpe\convert\TypeConverter;
 use pocketmine\network\mcpe\handler\DeathPacketHandler;
@@ -182,6 +184,9 @@ class NetworkSession{
 	private ?Player $player = null;
 	private ?PlayerInfo $info = null;
 	private ?int $ping = null;
+	/** Chunk caches are keyed by compressor, so chunks stay on one compressor even when the tier moves. */
+	private Compressor $chunkCompressor;
+	private ?CompressionTierSelector $compressionTierSelector = null;
 
 	private ?PacketHandler $handler = null;
 	/**
@@ -257,8 +262,13 @@ class NetworkSession{
 		private TypeConverter $typeConverter,
 		private string $ip,
 		private int $port,
-		private ?string $expectedIdentityPublicKey = null
+		private ?string $expectedIdentityPublicKey = null,
+		private ?CompressorTiers $compressorTiers = null
 	){
+		$this->chunkCompressor = $compressor;
+		if($compressorTiers !== null){
+			$this->compressionTierSelector = new CompressionTierSelector();
+		}
 		$this->logger = new \PrefixedLogger($this->server->getLogger(), $this->getLogPrefix());
 
 		$this->compressedQueue = new \SplQueue();
@@ -388,6 +398,15 @@ class NetworkSession{
 	 */
 	public function updatePing(int $ping) : void{
 		$this->ping = $ping;
+
+		if($this->compressionTierSelector !== null && $this->compressorTiers !== null){
+			$previous = $this->compressionTierSelector->getCurrent();
+			$tier = $this->compressionTierSelector->addSample($ping);
+			if($tier !== $previous){
+				$this->compressor = $this->compressorTiers->get($tier);
+				$this->logger->debug("Switched compression tier to " . $tier->name);
+			}
+		}
 	}
 
 	public function getHandler() : ?PacketHandler{
@@ -1437,7 +1456,7 @@ class NetworkSession{
 	 */
 	public function startUsingChunk(int $chunkX, int $chunkZ, \Closure $onCompletion) : void{
 		$world = $this->player->getLocation()->getWorld();
-		$promiseOrPacket = ChunkCache::getInstance($world, $this->compressor)->request($chunkX, $chunkZ);
+		$promiseOrPacket = ChunkCache::getInstance($world, $this->chunkCompressor)->request($chunkX, $chunkZ);
 		if(is_string($promiseOrPacket)){
 			$this->sendChunkPacket($promiseOrPacket, $onCompletion, $world);
 			return;

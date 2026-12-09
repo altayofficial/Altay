@@ -96,12 +96,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/BedrockProtocol.git",
-                "reference": "b86353163c312e920b24d6b4388eba84a1c66566"
+                "reference": "d65e64ccd2418175364d9cd66189b3d3a5e2194f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/BedrockProtocol/zipball/b86353163c312e920b24d6b4388eba84a1c66566",
-                "reference": "b86353163c312e920b24d6b4388eba84a1c66566",
+                "url": "https://api.github.com/repos/altayofficial/BedrockProtocol/zipball/d65e64ccd2418175364d9cd66189b3d3a5e2194f",
+                "reference": "d65e64ccd2418175364d9cd66189b3d3a5e2194f",
                 "shasum": ""
             },
             "require": {
@@ -136,8 +136,8 @@
                 "issues": "https://github.com/altayofficial/BedrockProtocol/issues",
                 "source": "https://github.com/altayofficial/BedrockProtocol/tree/bedrock-1.27.0"
             },
-            "time": "2026-12-02T17:36:59+00:00",
-            "published-time": "2026-12-02T17:37:11+00:00"
+            "time": "2026-12-09T20:24:17+00:00",
+            "published-time": "2026-12-09T20:24:23+00:00"
         },
         {
             "name": "altayofficial/dtls",

@@ -33,7 +33,6 @@ use altay\network\transport\TransportSession;
 use altay\network\transport\TunableTransport;
 use pocketmine\lang\KnownTranslationFactory;
 use pocketmine\network\AdvancedNetworkInterface;
-use pocketmine\network\mcpe\compression\ZlibCompressor;
 use pocketmine\network\mcpe\convert\TypeConverter;
 use pocketmine\network\mcpe\EntityEventBroadcaster;
 use pocketmine\network\mcpe\NetworkSession;
@@ -95,7 +94,7 @@ class TransportNetworkInterface implements AdvancedNetworkInterface, TransportLi
 			new TransportPacketSender($session, $this),
 			$this->packetBroadcaster,
 			$this->entityEventBroadcaster,
-			ZlibCompressor::getInstance(),
+			$this->server->getNetworkCompressor(),
 			$this->typeConverter,
 			$session->getAddress(),
 			$session->getPort(),

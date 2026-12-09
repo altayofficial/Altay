@@ -126,7 +126,10 @@ network:
   #Threshold for batching packets, in bytes. Only these packets will be compressed
   #Set to 0 to compress everything, -1 to disable.
   batch-threshold: 256
+  #Compression algorithm for packet batches: zlib or zstd. zstd needs the zstd extension and falls back to zlib without it
+  compression-algorithm: zlib
   #Compression level used when sending batched packets. Higher = more CPU, less bandwidth usage
+  #1 to 9 for zlib, 1 to 22 for zstd
   compression-level: 6
   #Use AsyncTasks for compression during the main game session. Increases latency, but may reduce main thread load
   async-compression: false

@@ -57,6 +57,7 @@ use pocketmine\network\mcpe\compression\CompressBatchPromise;
 use pocketmine\network\mcpe\compression\CompressBatchTask;
 use pocketmine\network\mcpe\compression\Compressor;
 use pocketmine\network\mcpe\compression\ZlibCompressor;
+use pocketmine\network\mcpe\compression\ZstdCompressor;
 use pocketmine\network\mcpe\convert\TypeConverter;
 use pocketmine\network\mcpe\EntityEventBroadcaster;
 use pocketmine\network\mcpe\NetworkSession;
@@ -139,6 +140,7 @@ use function cli_set_process_title;
 use function copy;
 use function count;
 use function date;
+use function extension_loaded;
 use function fclose;
 use function file_exists;
 use function file_put_contents;
@@ -280,6 +282,7 @@ class Server {
 	private Network $network;
 	private bool $networkCompressionAsync = true;
 	private int $networkCompressionAsyncThreshold = self::DEFAULT_ASYNC_COMPRESSION_THRESHOLD;
+	private Compressor $networkCompressor;
 
 	private Language $language;
 	private bool $forceLanguage = false;
@@ -934,12 +937,28 @@ class Server {
 				$netCompressionThreshold = null;
 			}
 
+			$netCompressionAlgorithm = strtolower($this->configGroup->getPropertyString(Yml::NETWORK_COMPRESSION_ALGORITHM, "zlib"));
+			if($netCompressionAlgorithm === "zstd" && !extension_loaded("zstd")){
+				$this->logger->warning("Network compression algorithm zstd needs the zstd extension, falling back to zlib");
+				$netCompressionAlgorithm = "zlib";
+			}elseif($netCompressionAlgorithm !== "zlib" && $netCompressionAlgorithm !== "zstd"){
+				$this->logger->warning("Unknown network compression algorithm $netCompressionAlgorithm set, falling back to zlib");
+				$netCompressionAlgorithm = "zlib";
+			}
+			$useZstd = $netCompressionAlgorithm === "zstd";
+
 			$netCompressionLevel = $this->configGroup->getPropertyInt(Yml::NETWORK_COMPRESSION_LEVEL, 6);
-			if($netCompressionLevel < 1 || $netCompressionLevel > 9){
+			$maxCompressionLevel = $useZstd ? ZstdCompressor::MAX_LEVEL : 9;
+			if($netCompressionLevel < 1 || $netCompressionLevel > $maxCompressionLevel){
 				$this->logger->warning("Invalid network compression level $netCompressionLevel set, setting to default 6");
 				$netCompressionLevel = 6;
 			}
-			ZlibCompressor::setInstance(new ZlibCompressor($netCompressionLevel, $netCompressionThreshold, ZlibCompressor::DEFAULT_MAX_DECOMPRESSION_SIZE));
+			ZlibCompressor::setInstance(new ZlibCompressor(min($netCompressionLevel, 9), $netCompressionThreshold, ZlibCompressor::DEFAULT_MAX_DECOMPRESSION_SIZE));
+
+			$makeCompressor = static fn(int $level) : Compressor => $useZstd ?
+				new ZstdCompressor($level, $netCompressionThreshold, ZstdCompressor::DEFAULT_MAX_DECOMPRESSION_SIZE) :
+				new ZlibCompressor($level, $netCompressionThreshold, ZlibCompressor::DEFAULT_MAX_DECOMPRESSION_SIZE);
+			$this->networkCompressor = $useZstd ? $makeCompressor($netCompressionLevel) : ZlibCompressor::getInstance();
 
 			$this->networkCompressionAsync = $this->configGroup->getPropertyBool(Yml::NETWORK_ASYNC_COMPRESSION, true);
 			$this->networkCompressionAsyncThreshold = max(
@@ -2050,6 +2069,13 @@ class Server {
 
 	public function getNetwork() : Network{
 		return $this->network;
+	}
+
+	/**
+	 * Compressor new sessions start with, picked by network.compression-algorithm.
+	 */
+	public function getNetworkCompressor() : Compressor{
+		return $this->networkCompressor;
 	}
 
 	public function getMemoryManager() : MemoryManager{

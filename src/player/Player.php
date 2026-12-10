@@ -156,6 +156,7 @@ use function count;
 use function explode;
 use function floor;
 use function get_class;
+use function hrtime;
 use function is_finite;
 use function max;
 use function mb_strlen;
@@ -306,7 +307,7 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 	protected string $locale = "en_US";
 
 	protected int $startAction = -1;
-	private float $startActionTime = 0.0;
+	private int $startActionTime = 0;
 
 	private int $ignoreChargeableClickAirUntilTick = -1;
 	private bool $awaitingConsumableRelease = false;
@@ -761,7 +762,9 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 
 	public function setUsingItem(bool $value) : void{
 		$this->startAction = $value ? $this->server->getTick() : -1;
-		$this->startActionTime = $value ? microtime(true) : 0.0;
+		if($value){
+			$this->startActionTime = hrtime(true);
+		}
 		$this->networkPropertiesDirty = true;
 	}
 
@@ -1831,7 +1834,7 @@ class Player extends Human implements CommandSender, ChunkListener, IPlayer, Nev
 		$minDuration = $slot->getMinUseDuration();
 		if(
 			$this->getItemUseDuration() < $minDuration &&
-			(microtime(true) - $this->startActionTime) * 20 < $minDuration - self::CONSUME_REPORT_LENIENCY_TICKS
+			(hrtime(true) - $this->startActionTime) / 50_000_000 < $minDuration - self::CONSUME_REPORT_LENIENCY_TICKS
 		){
 			//too early even by the real clock - keep going, the tick will finish it once the duration is up
 			return true;

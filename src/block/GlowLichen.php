@@ -84,6 +84,9 @@ class GlowLichen extends Transparent implements MultiAnyFacing{
 	}
 
 	private function spread(World $world, Vector3 $replacePos, int $spreadFace) : bool{
+		if(!$world->isInWorld($replacePos->getFloorX(), $replacePos->getFloorY(), $replacePos->getFloorZ())){
+			return false;
+		}
 		$supportBlock = $world->getBlock($replacePos->getSide($spreadFace));
 		$supportFace = Facing::opposite($spreadFace);
 

@@ -156,7 +156,6 @@ class InGamePacketHandler extends PacketHandler{
 	protected float $lastRightClickTime = 0.0;
 	protected ?UseItemTransactionData $lastRightClickData = null;
 
-	private int $lastEarlyConsumableReleaseTick = -1000;
 
 	private int $lastTransactionRightClickItemUseTick = -1000;
 
@@ -683,10 +682,10 @@ class InGamePacketHandler extends PacketHandler{
 		$this->player->selectHotbarSlot($data->getHotbarSlot());
 
 		$result = match($data->getActionType()){
-			ReleaseItemTransactionData::ACTION_RELEASE,
-			ReleaseItemTransactionData::ACTION_CONSUME => $this->handleHeldItemReleaseOrConsume(),
+			ReleaseItemTransactionData::ACTION_RELEASE => $this->handleHeldItemReleaseOrConsume(false),
+			ReleaseItemTransactionData::ACTION_CONSUME => $this->handleHeldItemReleaseOrConsume(true),
 			default => $this->player->getInventory()->getItemInHand() instanceof Releasable
-				? $this->handleHeldItemReleaseOrConsume()
+				? $this->handleHeldItemReleaseOrConsume(false)
 				: false,
 		};
 
@@ -741,9 +740,6 @@ class InGamePacketHandler extends PacketHandler{
 			if($this->player->isUsingItem() || $this->player->isAwaitingConsumableRelease()){
 				return true;
 			}
-			if($this->player->getServer()->getTick() - $this->lastEarlyConsumableReleaseTick < 10){
-				return true;
-			}
 			if($this->player->useHeldItem()){
 				$this->discardHeldItemUsePredictions();
 			}
@@ -769,14 +765,13 @@ class InGamePacketHandler extends PacketHandler{
 		}
 	}
 
-	private function handleHeldItemReleaseOrConsume() : bool{
+	private function handleHeldItemReleaseOrConsume(bool $clientFinishedUsing) : bool{
 		$item = $this->player->getInventory()->getItemInHand();
 		if($item instanceof ConsumableItem){
-			if($this->player->consumeHeldItem()){
+			if($clientFinishedUsing ? $this->player->onClientFinishedUsingHeldItem() : $this->player->consumeHeldItem()){
 				return true;
 			}
 			$this->player->clearAwaitingConsumableRelease();
-			$this->lastEarlyConsumableReleaseTick = $this->player->getServer()->getTick();
 			$this->player->setUsingItem(false);
 			$this->discardHeldItemUsePredictions();
 			return true;

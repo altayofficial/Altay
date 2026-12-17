@@ -130,7 +130,7 @@ final class AzaleaTree extends Tree{
 				$visited[$hash] = true;
 
 				$existing = $transaction->fetchBlockAt($xx, $yy, $zz);
-				if($existing->isTransparent()){
+				if($this->canOverride($existing)){
 					$leafBlock = ($random->nextBoundedInt(4) === 0) ? VanillaBlocks::FLOWERING_AZALEA_LEAVES() : VanillaBlocks::AZALEA_LEAVES();
 					$transaction->addBlockAt($xx, $yy, $zz, $leafBlock);
 				}

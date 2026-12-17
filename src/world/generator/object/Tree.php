@@ -101,7 +101,7 @@ abstract class Tree{
 					if($xOff === $mid && $zOff === $mid && ($yOff === 0 || $random->nextBoundedInt(2) === 0)){
 						continue;
 					}
-					if(!$transaction->fetchBlockAt($xx, $yy, $zz)->isSolid()){
+					if($this->canOverride($transaction->fetchBlockAt($xx, $yy, $zz))){
 						$transaction->addBlockAt($xx, $yy, $zz, $this->leafBlock);
 					}
 				}

@@ -64,7 +64,7 @@ class SpruceTree extends Tree{
 						continue;
 					}
 
-					if(!$transaction->fetchBlockAt($xx, $yyy, $zz)->isSolid()){
+					if($this->canOverride($transaction->fetchBlockAt($xx, $yyy, $zz))){
 						$transaction->addBlockAt($xx, $yyy, $zz, $this->leafBlock);
 					}
 				}

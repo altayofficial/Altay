@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4190a4e8a205d196bfb410f93f2d96ce",
+    "content-hash": "3efd0f2e9db4ce0659a94afd8d15de18",
     "packages": [
         {
             "name": "adhocore/json-comment",
@@ -447,16 +447,16 @@
         },
         {
             "name": "altayofficial/network",
-            "version": "1.6.7",
+            "version": "1.7.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/Network.git",
-                "reference": "1a5098db8a86d7b8b818399d11de05eb2cd0cff8"
+                "reference": "552c182f6d10e45f8b97d197608bf1970c69fcca"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/Network/zipball/1a5098db8a86d7b8b818399d11de05eb2cd0cff8",
-                "reference": "1a5098db8a86d7b8b818399d11de05eb2cd0cff8",
+                "url": "https://api.github.com/repos/altayofficial/Network/zipball/552c182f6d10e45f8b97d197608bf1970c69fcca",
+                "reference": "552c182f6d10e45f8b97d197608bf1970c69fcca",
                 "shasum": ""
             },
             "require": {
@@ -470,7 +470,7 @@
                 "react/event-loop": "^1.5"
             },
             "require-dev": {
-                "altayofficial/webrtc": "^1.9.7",
+                "altayofficial/webrtc": "^1.9.8",
                 "phpstan/phpstan": "^2.0",
                 "phpunit/phpunit": "^10.5",
                 "react/http": "^1.11"
@@ -492,10 +492,10 @@
             "description": "Central network library for Altay family written in PHP",
             "support": {
                 "issues": "https://github.com/altayofficial/Network/issues",
-                "source": "https://github.com/altayofficial/Network/tree/1.6.7"
+                "source": "https://github.com/altayofficial/Network/tree/1.7.2"
             },
-            "time": "2026-12-01T14:13:26+00:00",
-            "published-time": "2026-12-01T14:13:32+00:00"
+            "time": "2026-12-17T12:46:15+00:00",
+            "published-time": "2026-12-17T12:46:20+00:00"
         },
         {
             "name": "altayofficial/snooze",
@@ -543,16 +543,16 @@
         },
         {
             "name": "altayofficial/webrtc",
-            "version": "1.9.7",
+            "version": "1.9.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/altayofficial/webrtc.git",
-                "reference": "89ad0ca6428ef95906f77ae83bd827d072d9cd87"
+                "reference": "2daa1a638a970926a9f416083b483de09e659878"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/altayofficial/webrtc/zipball/89ad0ca6428ef95906f77ae83bd827d072d9cd87",
-                "reference": "89ad0ca6428ef95906f77ae83bd827d072d9cd87",
+                "url": "https://api.github.com/repos/altayofficial/webrtc/zipball/2daa1a638a970926a9f416083b483de09e659878",
+                "reference": "2daa1a638a970926a9f416083b483de09e659878",
                 "shasum": ""
             },
             "require": {
@@ -615,10 +615,10 @@
             "description": "A WebRTC library designed special for Altay family",
             "support": {
                 "issues": "https://github.com/altayofficial/webrtc/issues",
-                "source": "https://github.com/altayofficial/webrtc/tree/1.9.7"
+                "source": "https://github.com/altayofficial/webrtc/tree/1.9.8"
             },
-            "time": "2026-12-01T14:04:44+00:00",
-            "published-time": "2026-12-01T14:10:27+00:00"
+            "time": "2026-12-17T12:45:47+00:00",
+            "published-time": "2026-12-17T12:45:53+00:00"
         },
         {
             "name": "altayofficial/worldupgraderschemas",

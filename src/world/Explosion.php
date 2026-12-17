@@ -300,6 +300,12 @@ class Explosion{
 						self::lerp($z, $bb->minZ, $bb->maxZ) + $zOffset
 					);
 
+					$checks++;
+					if($point->equals($origin)){
+						$hits++;
+						continue;
+					}
+
 					$intercepted = false;
 
 					foreach(VoxelRayTrace::betweenPoints($origin, $point) as $pos){
@@ -313,7 +319,6 @@ class Explosion{
 					if(!$intercepted){
 						$hits++;
 					}
-					$checks++;
 				}
 			}
 		}

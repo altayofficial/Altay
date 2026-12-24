@@ -204,11 +204,13 @@ class StaticPacketCache{
 					$min = $box[0];
 					$max = $box[1];
 
-					if(
-						!is_int($min[0]) || !is_int($min[1]) || !is_int($min[2]) ||
-						!is_int($max[0]) || !is_int($max[1]) || !is_int($max[2])
-					){
-						throw new SavedDataLoadingException($filePath . " contains an invalid voxel box coordinate");
+					foreach([$min, $max] as $coordinates){
+						for($axis = 0; $axis < 3; ++$axis){
+							$coordinate = $coordinates[$axis] ?? null;
+							if(!is_int($coordinate) && !(is_float($coordinate) && is_finite($coordinate))){
+								throw new SavedDataLoadingException($filePath . " contains an invalid voxel box coordinate");
+							}
+						}
 					}
 
 					$xCoordinates[] = $min[0] / 16.0;

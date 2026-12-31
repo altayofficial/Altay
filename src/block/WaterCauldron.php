@@ -153,7 +153,11 @@ final class WaterCauldron extends FillableCauldron{
 			$patterns = $item->getPatterns();
 			if(count($patterns) > 0 && $this->customWaterColor === null){
 				array_pop($patterns);
-				$item->setPatterns($patterns);
+				if($item->getCount() > 1){
+					$returnedItems[] = $item->pop()->setPatterns($patterns);
+				}else{
+					$item->setPatterns($patterns);
+				}
 
 				$world->setBlock($this->position, $this->withFillLevel($this->getFillLevel() - self::CLEAN_BANNER_USE_AMOUNT));
 				$world->addSound($this->position->add(0.5, 0.5, 0.5), new CauldronCleanItemSound());

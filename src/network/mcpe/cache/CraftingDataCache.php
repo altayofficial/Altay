@@ -34,6 +34,7 @@ use pocketmine\network\mcpe\convert\TypeConverter;
 use pocketmine\network\mcpe\protocol\CraftingDataPacket;
 use pocketmine\network\mcpe\protocol\types\recipe\CraftingRecipeBlockName;
 use pocketmine\network\mcpe\protocol\types\recipe\FurnaceRecipeBlockName;
+use pocketmine\network\mcpe\protocol\types\recipe\MultiRecipe;
 use pocketmine\network\mcpe\protocol\types\recipe\NameItemDescriptor;
 use pocketmine\network\mcpe\protocol\types\recipe\PotionContainerChangeRecipe as ProtocolPotionContainerChangeRecipe;
 use pocketmine\network\mcpe\protocol\types\recipe\PotionTypeRecipe as ProtocolPotionTypeRecipe;
@@ -61,6 +62,7 @@ final class CraftingDataCache{
 	 * This doesn't actually affect the function of the recipe, but it is annoying, so this offset fixes it
 	 */
 	public const RECIPE_ID_OFFSET = 1;
+	public const BANNER_DUPLICATE_RECIPE_ID = -1430;
 
 	public function getCache(CraftingManager $manager) : CraftingDataPacket{
 		$id = spl_object_id($manager);
@@ -136,6 +138,12 @@ final class CraftingDataCache{
 				//TODO: probably special recipe types
 			}
 		}
+
+		$recipesWithTypeIds[] = new MultiRecipe(
+			CraftingDataPacket::ENTRY_MULTI,
+			Uuid::fromString(MultiRecipe::TYPE_BANNER_DUPLICATE),
+			self::BANNER_DUPLICATE_RECIPE_ID
+		);
 
 		foreach(FurnaceType::cases() as $furnaceType){
 			$typeTag = match($furnaceType){

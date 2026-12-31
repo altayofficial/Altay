@@ -36,6 +36,8 @@ use pocketmine\nbt\tag\ListTag;
 use function count;
 
 class Banner extends ItemBlockWallOrFloor{
+	public const MAX_PATTERNS = 6;
+
 	public const TAG_PATTERNS = TileBanner::TAG_PATTERNS;
 	public const TAG_PATTERN_COLOR = TileBanner::TAG_PATTERN_COLOR;
 	public const TAG_PATTERN_NAME = TileBanner::TAG_PATTERN_NAME;
@@ -108,6 +110,10 @@ class Banner extends ItemBlockWallOrFloor{
 
 	protected function serializeCompoundTag(CompoundTag $tag) : void{
 		parent::serializeCompoundTag($tag);
+
+		if($tag->getTag(TileBanner::TAG_TYPE) === null){
+			$tag->setInt(TileBanner::TAG_TYPE, TileBanner::TYPE_NORMAL);
+		}
 
 		if(count($this->patterns) > 0){
 			$patterns = new ListTag();

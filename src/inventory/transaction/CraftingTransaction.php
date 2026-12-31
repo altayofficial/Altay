@@ -26,11 +26,14 @@ declare(strict_types=1);
 namespace pocketmine\inventory\transaction;
 
 use pocketmine\block\tile\Container;
+use pocketmine\crafting\BannerDuplicateRecipe;
 use pocketmine\crafting\CraftingManager;
 use pocketmine\crafting\CraftingRecipe;
 use pocketmine\crafting\CraftingResultTransfer;
 use pocketmine\crafting\RecipeIngredient;
 use pocketmine\event\inventory\CraftItemEvent;
+use pocketmine\inventory\transaction\action\SlotChangeAction;
+use pocketmine\item\Banner;
 use pocketmine\item\Item;
 use pocketmine\nbt\tag\ListTag;
 use pocketmine\player\Player;
@@ -299,6 +302,25 @@ class CraftingTransaction extends InventoryTransaction{
 		}
 	}
 
+	private function restoreConsumedBanner() : void{
+		$grid = $this->source->getCraftingGrid();
+		foreach($this->actions as $action){
+			if(!$action instanceof SlotChangeAction || $action->getInventory() !== $grid){
+				continue;
+			}
+			$before = $action->getSourceItem();
+			if(!$before instanceof Banner || $before->getPatterns() === []){
+				continue;
+			}
+			$after = $action->getTargetItem();
+			$used = $before->getCount() - $after->getCount();
+			if($used > 0 && ($after->isNull() || $before->canStackWith($after))){
+				$this->inputs[] = $before->setCount($used);
+				$this->outputs[] = clone $before;
+			}
+		}
+	}
+
 	public function validate() : void{
 		$this->squashDuplicateSlotChanges();
 		if(count($this->actions) < 1){
@@ -306,6 +328,16 @@ class CraftingTransaction extends InventoryTransaction{
 		}
 
 		$this->matchItems($this->outputs, $this->inputs);
+
+		if($this->recipe === null && ($this->outputs[0] ?? null) instanceof Banner && $this->outputs[0]->getPatterns() !== []){
+			$recipe = $this->craftingManager->matchRecipe($this->source->getCraftingGrid(), $this->outputs);
+			if($recipe instanceof BannerDuplicateRecipe){
+				$this->recipe = $recipe;
+			}
+		}
+		if($this->recipe instanceof BannerDuplicateRecipe){
+			$this->restoreConsumedBanner();
+		}
 
 		if($this->recipe === null){
 			$failed = 0;

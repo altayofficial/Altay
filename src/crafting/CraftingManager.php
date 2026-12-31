@@ -27,6 +27,7 @@ namespace pocketmine\crafting;
 
 use pmmp\encoding\ByteBufferWriter;
 use pmmp\encoding\VarInt;
+use pocketmine\item\Banner;
 use pocketmine\item\Item;
 use pocketmine\nbt\LittleEndianNbtSerializer;
 use pocketmine\nbt\TreeRoot;
@@ -230,7 +231,12 @@ class CraftingManager{
 	 * @param Item[] $outputs
 	 */
 	public function matchRecipe(CraftingGrid $grid, array $outputs) : ?CraftingRecipe{
-		//TODO: try to match special recipes before anything else (first they need to be implemented!)
+		if(count($outputs) === 1 && ($outputs[0] ?? null) instanceof Banner && $outputs[0]->getPatterns() !== []){
+			$recipe = BannerDuplicateRecipe::fromGrid($grid);
+			if($recipe !== null && $recipe->getResults()[0]->canStackWith($outputs[0])){
+				return $recipe;
+			}
+		}
 
 		$outputHash = self::hashOutputs($outputs);
 

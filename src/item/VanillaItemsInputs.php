@@ -109,6 +109,16 @@ final class VanillaItemsInputs extends RegistrySource{
 		self::registerDelayed("bamboo_sign", fn(string $name) : ItemBlockWallOrFloor => new ItemBlockWallOrFloor(self::makeIID($name), Blocks::BAMBOO_SIGN(), Blocks::BAMBOO_WALL_SIGN()));
 		self::registerDelayed("bamboo_hanging_sign", fn(string $name) : HangingSign => new HangingSign(self::makeIID($name), "Bamboo Hanging Sign", Blocks::BAMBOO_CEILING_CENTER_HANGING_SIGN(), Blocks::BAMBOO_CEILING_EDGES_HANGING_SIGN(), Blocks::BAMBOO_WALL_HANGING_SIGN()));
 		self::registerDelayed("banner", fn(string $name) : Banner => new Banner(self::makeIID($name), Blocks::BANNER(), Blocks::WALL_BANNER()));
+		self::register("bordure_indented_banner_pattern", fn(IID $id) => new Item($id, "Bordure Indented Banner Pattern"));
+		self::register("creeper_banner_pattern", fn(IID $id) => new Item($id, "Creeper Banner Pattern"));
+		self::register("field_masoned_banner_pattern", fn(IID $id) => new Item($id, "Field Masoned Banner Pattern"));
+		self::register("flow_banner_pattern", fn(IID $id) => new Item($id, "Flow Banner Pattern"));
+		self::register("flower_banner_pattern", fn(IID $id) => new Item($id, "Flower Banner Pattern"));
+		self::register("globe_banner_pattern", fn(IID $id) => new Item($id, "Globe Banner Pattern"));
+		self::register("guster_banner_pattern", fn(IID $id) => new Item($id, "Guster Banner Pattern"));
+		self::register("mojang_banner_pattern", fn(IID $id) => new Item($id, "Mojang Banner Pattern"));
+		self::register("piglin_banner_pattern", fn(IID $id) => new Item($id, "Piglin Banner Pattern"));
+		self::register("skull_banner_pattern", fn(IID $id) => new Item($id, "Skull Banner Pattern"));
 		self::register("beetroot", fn(IID $id) => new Beetroot($id, "Beetroot"));
 		self::register("beetroot_seeds", fn(IID $id) => new BeetrootSeeds($id, "Beetroot Seeds"));
 		self::register("beetroot_soup", fn(IID $id) => new BeetrootSoup($id, "Beetroot Soup"));

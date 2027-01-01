@@ -160,7 +160,7 @@ class Leaves extends Transparent{
 				LeavesType::AZALEA => VanillaBlocks::AZALEA(),
 				LeavesType::FLOWERING_AZALEA => VanillaBlocks::FLOWERING_AZALEA(),
 				LeavesType::CHERRY => null, //TODO: cherry
-				LeavesType::PALE_OAK => null, //TODO: pale oak
+				LeavesType::PALE_OAK => VanillaBlocks::PALE_OAK_SAPLING(),
 				LeavesType::ORANGE_POPLAR, LeavesType::RED_POPLAR, LeavesType::YELLOW_POPLAR => null, //TODO: poplar
 			})?->asItem();
 			if($sapling !== null){

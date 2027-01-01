@@ -31,6 +31,7 @@ namespace pocketmine\world;
 use pocketmine\block\Air;
 use pocketmine\block\Block;
 use pocketmine\block\BlockTypeIds;
+use pocketmine\block\Leaves;
 use pocketmine\block\RuntimeBlockStateRegistry;
 use pocketmine\block\StateDeriving;
 use pocketmine\block\tile\Spawnable;
@@ -348,8 +349,8 @@ class World implements ChunkManager{
 	/** @phpstan-var \SplQueue<int> */
 	private \SplQueue $neighbourBlockUpdateQueue;
 	/**
-	 * @var true[] blockhash => dummy
-	 * @phpstan-var array<BlockPosHash, true>
+	 * @var bool[]
+	 * @phpstan-var array<BlockPosHash, bool>
 	 */
 	private array $neighbourBlockUpdateQueueIndex = [];
 
@@ -1075,6 +1076,7 @@ class World implements ChunkManager{
 		//Normal updates
 		while($this->neighbourBlockUpdateQueue->count() > 0){
 			$index = $this->neighbourBlockUpdateQueue->dequeue();
+			$notifyBlock = $this->neighbourBlockUpdateQueueIndex[$index];
 			unset($this->neighbourBlockUpdateQueueIndex[$index]);
 			World::getBlockXYZ($index, $x, $y, $z);
 			if(!$this->isChunkLoaded($x >> Chunk::COORD_BIT_SIZE, $z >> Chunk::COORD_BIT_SIZE)){
@@ -1093,7 +1095,9 @@ class World implements ChunkManager{
 			foreach($this->getNearbyEntities(AxisAlignedBB::one()->offset($x, $y, $z)) as $entity){
 				$entity->onNearbyBlockChange();
 			}
-			$block->onNearbyBlockChange();
+			if($notifyBlock || !$block instanceof Leaves){
+				$block->onNearbyBlockChange();
+			}
 		}
 
 		$this->timings->neighbourBlockUpdates->stopTiming();
@@ -1954,13 +1958,24 @@ class World implements ChunkManager{
 		$this->scheduledBlockUpdateQueue->insert(new Vector3((int) $pos->x, (int) $pos->y, (int) $pos->z), $delay + $this->server->getTick());
 	}
 
+	public function skipInitialLeafDecay(BlockTransaction $growth) : void{
+		foreach($growth->getBlocks() as [$x, $y, $z, $block]){
+			if($block instanceof Leaves){
+				$hash = self::blockHash($x, $y, $z);
+				if(isset($this->neighbourBlockUpdateQueueIndex[$hash])){
+					$this->neighbourBlockUpdateQueueIndex[$hash] = false;
+				}
+			}
+		}
+	}
+
 	private function tryAddToNeighbourUpdateQueue(int $x, int $y, int $z) : void{
 		if($this->isInWorld($x, $y, $z)){
 			$hash = World::blockHash($x, $y, $z);
 			if(!isset($this->neighbourBlockUpdateQueueIndex[$hash])){
 				$this->neighbourBlockUpdateQueue->enqueue($hash);
-				$this->neighbourBlockUpdateQueueIndex[$hash] = true;
 			}
+			$this->neighbourBlockUpdateQueueIndex[$hash] = true;
 		}
 	}
 

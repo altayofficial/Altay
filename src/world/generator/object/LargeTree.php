@@ -26,8 +26,10 @@ declare(strict_types=1);
 namespace pocketmine\world\generator\object;
 
 use pocketmine\block\Air;
+use pocketmine\block\Block;
 use pocketmine\block\BlockTypeIds;
 use pocketmine\block\BlockTypeTags;
+use pocketmine\block\Dirt;
 use pocketmine\block\Leaves;
 use pocketmine\block\Sapling;
 use pocketmine\block\VanillaBlocks;
@@ -38,23 +40,26 @@ use pocketmine\world\BlockTransaction;
 use pocketmine\world\ChunkManager;
 use pocketmine\world\format\Chunk;
 use pocketmine\world\World;
+use function abs;
+use function cos;
 use function intdiv;
 use function max;
-use function min;
+use function sin;
+use const M_PI;
 
 final class LargeTree extends Tree{
 	private const BASE = [[0, 0], [1, 0], [0, 1], [1, 1]];
 	private const SIDES = [[1, 0, Facing::WEST], [0, 1, Facing::NORTH], [-1, 0, Facing::EAST], [0, -1, Facing::SOUTH]];
 
 	public function __construct(private readonly TreeType $type, Random $random){
-		[$log, $leaves, $height] = match($type){
-			TreeType::SPRUCE => [VanillaBlocks::SPRUCE_LOG(), VanillaBlocks::SPRUCE_LEAVES(), $random->nextRange(15, 29) + $random->nextBoundedInt(3)],
-			TreeType::JUNGLE => [VanillaBlocks::JUNGLE_LOG(), VanillaBlocks::JUNGLE_LEAVES(), $random->nextRange(12, 29) + $random->nextBoundedInt(3)],
-			TreeType::DARK_OAK => [VanillaBlocks::DARK_OAK_LOG(), VanillaBlocks::DARK_OAK_LEAVES(), $random->nextRange(8, 11)],
-			TreeType::PALE_OAK => [VanillaBlocks::PALE_OAK_LOG(), VanillaBlocks::PALE_OAK_LEAVES(), $random->nextRange(8, 11)],
+		[$log, $leaves, $base, $range] = match($type){
+			TreeType::SPRUCE => [VanillaBlocks::SPRUCE_LOG(), VanillaBlocks::SPRUCE_LEAVES(), 13, 15],
+			TreeType::JUNGLE => [VanillaBlocks::JUNGLE_LOG(), VanillaBlocks::JUNGLE_LEAVES(), 10, 20],
+			TreeType::DARK_OAK => [VanillaBlocks::DARK_OAK_LOG(), VanillaBlocks::DARK_OAK_LEAVES(), 6, 2],
+			TreeType::PALE_OAK => [VanillaBlocks::PALE_OAK_LOG(), VanillaBlocks::PALE_OAK_LEAVES(), 6, 2],
 			default => throw new \InvalidArgumentException("Unsupported large tree type")
 		};
-		parent::__construct($log, $leaves, $height);
+		parent::__construct($log, $leaves, $base + $random->nextBoundedInt(3) + $random->nextBoundedInt($range));
 	}
 
 	public function hasBase(BlockTransaction $transaction, Vector3 $origin) : bool{
@@ -79,35 +84,41 @@ final class LargeTree extends Tree{
 		return true;
 	}
 
+	private function isOak() : bool{
+		return $this->type === TreeType::DARK_OAK || $this->type === TreeType::PALE_OAK;
+	}
+
+	private static function isSoil(Block $block) : bool{
+		return $block->hasTypeTag(BlockTypeTags::DIRT) || $block->hasTypeTag(BlockTypeTags::MUD);
+	}
+
+	protected function canOverride(Block $block) : bool{
+		return $block instanceof Air || $block instanceof Leaves || $block->getTypeId() === BlockTypeIds::SNOW_LAYER;
+	}
+
 	public function canPlaceObject(ChunkManager $world, int $x, int $y, int $z, Random $random) : bool{
-		$oak = $this->type === TreeType::DARK_OAK || $this->type === TreeType::PALE_OAK;
-		$radius = $oak ? 4 : 6;
+		$oak = $this->isOak();
+		$radius = $oak ? 5 : 6;
 		if(!$world->isInWorld($x - $radius, $y - 1, $z - $radius) ||
-			!$world->isInWorld($x + $radius + 1, $y + $this->treeHeight - 1, $z + $radius + 1)){
-			return false;
-		}
-		if($world instanceof World && !self::isAreaLoaded($world, $x, $z, $radius + 1)){
+			!$world->isInWorld($x + $radius, $y + $this->treeHeight + 1, $z + $radius) ||
+			($world instanceof World && !self::isAreaLoaded($world, $x, $z, $radius))){
 			return false;
 		}
 		foreach(self::BASE as [$dx, $dz]){
-			if(!$world->getBlockAt($x + $dx, $y, $z + $dz) instanceof Sapling){
-				return false;
-			}
-			$soil = $world->getBlockAt($x + $dx, $y - 1, $z + $dz);
-			if(!$soil->hasTypeTag(BlockTypeTags::DIRT) && !$soil->hasTypeTag(BlockTypeTags::MUD)){
+			if(!$world->getBlockAt($x + $dx, $y, $z + $dz) instanceof Sapling ||
+				!self::isSoil($world->getBlockAt($x + $dx, $y - 1, $z + $dz))){
 				return false;
 			}
 		}
-		for($dy = $oak ? 1 : 0; $dy < $this->treeHeight; ++$dy){
-			$min = $dy === 0 ? -1 : -2;
-			$max = $oak ? 3 : -$min;
-			for($dx = $min; $dx <= $max; ++$dx){
-				for($dz = $min; $dz <= $max; ++$dz){
+		for($dy = $oak ? 1 : 0; $dy <= $this->treeHeight + 1; ++$dy){
+			$clearance = $dy === 0 || ($oak && $dy < $this->treeHeight - 1) ? 1 : 2;
+			for($dx = -$clearance; $dx <= $clearance; ++$dx){
+				for($dz = -$clearance; $dz <= $clearance; ++$dz){
 					if($dy === 0 && $dx >= 0 && $dz >= 0){
 						continue;
 					}
 					$block = $world->getBlockAt($x + $dx, $y + $dy, $z + $dz);
-					if(!$block instanceof Air && !$block instanceof Leaves){
+					if(!$this->canOverride($block) && !self::isSoil($block)){
 						return false;
 					}
 				}
@@ -121,122 +132,198 @@ final class LargeTree extends Tree{
 			return null;
 		}
 		$tx = new BlockTransaction($world);
-		$top = $y + $this->treeHeight - 1;
+		$top = $y + $this->treeHeight;
 		$soil = $this->type === TreeType::SPRUCE ? VanillaBlocks::PODZOL() : VanillaBlocks::DIRT();
-		$oak = $this->type === TreeType::DARK_OAK || $this->type === TreeType::PALE_OAK;
-		[$bendX, $bendZ] = $oak ? self::SIDES[$random->nextBoundedInt(4)] : [0, 0];
 		foreach(self::BASE as [$dx, $dz]){
-			$tx->addBlockAt($x + $dx, $y - 1, $z + $dz, $soil);
-			for($yy = $y; $yy < $top; ++$yy){
-				$bent = $yy >= $top - 3;
-				$tx->addBlockAt($x + $dx + ($bent ? $bendX : 0), $yy, $z + $dz + ($bent ? $bendZ : 0), $this->trunkBlock);
+			$xx = $x + $dx;
+			$zz = $z + $dz;
+			if($this->type === TreeType::SPRUCE || !$world->getBlockAt($xx, $y - 1, $zz) instanceof Dirt){
+				$tx->addBlockAt($xx, $y - 1, $zz, $soil);
+			}
+			$end = $this->isOak() || ($dx === 0 && $dz === 0) ? $top : $top - 1;
+			for($yy = $y; $yy < $end; ++$yy){
+				if($yy === $y || $this->canOverride($world->getBlockAt($xx, $yy, $zz))){
+					$tx->addBlockAt($xx, $yy, $zz, $this->trunkBlock);
+				}
 			}
 		}
 		if($this->type === TreeType::SPRUCE){
-			$this->spruce($tx, $x, $y, $z, $top, $random);
+			$this->spruce($tx, $x, $y, $z, $top, $random, $world->getMinY());
 		}elseif($this->type === TreeType::JUNGLE){
-			$this->jungle($tx, $x, $y, $z, $top, $random);
+			if(!$this->jungle($tx, $world, $x, $y, $z, $top, $random)){
+				return null;
+			}
+			$this->vines($tx, $x, $y + 1, $z, $top - 2, $random, 1, 3);
 		}else{
-			$this->oak($tx, $x + $bendX, $top, $z + $bendZ, $random);
+			$this->oak($tx, $x, $top, $z, $random);
+			if($this->type === TreeType::DARK_OAK && $random->nextBoundedInt(6) === 0){
+				$this->vines($tx, $x, $y, $z, $top, $random, 6, 7);
+			}
 		}
 		return $tx;
 	}
 
-	private function layer(BlockTransaction $tx, int $x, int $y, int $z, int $radius, Random $random) : void{
-		for($dx = -$radius; $dx <= $radius + 1; ++$dx){
-			$rx = max(-$dx, $dx - 1);
-			for($dz = -$radius; $dz <= $radius + 1; ++$dz){
-				$rz = max(-$dz, $dz - 1);
-				$distance = $rx * $rx + $rz * $rz;
-				if($rx + $rz > 5 || $distance > $radius * ($radius + 1) || ($distance > $radius * $radius && $random->nextBoolean())){
-					continue;
-				}
-				if($tx->fetchBlockAt($x + $dx, $y, $z + $dz) instanceof Air){
-					$tx->addBlockAt($x + $dx, $y, $z + $dz, $this->leafBlock);
+	private function leaf(BlockTransaction $tx, int $x, int $y, int $z) : void{
+		$block = $tx->fetchBlockAt($x, $y, $z);
+		if($block instanceof Air || $block->getTypeId() === BlockTypeIds::SNOW_LAYER){
+			$tx->addBlockAt($x, $y, $z, $this->leafBlock);
+		}
+	}
+
+	private function layer(BlockTransaction $tx, int $x, int $y, int $z, int $radius, int $width = 2) : void{
+		for($dx = -$radius; $dx < $radius + $width; ++$dx){
+			$rx = max(-$dx, $dx - $width + 1);
+			for($dz = -$radius; $dz < $radius + $width; ++$dz){
+				$rz = max(-$dz, $dz - $width + 1);
+				if($rx * $rx + $rz * $rz <= $radius * $radius){
+					$this->leaf($tx, $x + $dx, $y, $z + $dz);
 				}
 			}
 		}
 	}
 
-	private function spruce(BlockTransaction $tx, int $x, int $y, int $z, int $top, Random $random) : void{
-		$depth = $random->nextBoolean() ? $random->nextRange(5, 8) : min($this->treeHeight - 3, $random->nextRange(12, 17));
-		for($i = 0; $i <= $depth; ++$i){
-			$radius = intdiv(3 * $i, $depth) + ($i % 2);
-			$this->layer($tx, $x, $top - $i, $z, $radius, $random);
+	private function spruce(BlockTransaction $tx, int $x, int $y, int $z, int $top, Random $random, int $minY) : void{
+		$depth = $random->nextRange(13, 17);
+		$previous = -1;
+		for($i = $depth; $i >= 0; --$i){
+			$radius = intdiv(7 * $i, 2 * $depth);
+			$extra = $i > 0 && $radius === $previous && (($top - $i) & 1) === 0;
+			$previous = $radius;
+			if($top - $i >= $y){
+				$this->layer($tx, $x, $top - $i, $z, $radius + (int) $extra);
+			}
+		}
+
+		$centres = [[-1, -1], [2, -1], [-1, 2], [2, 2]];
+		for($i = 0; $i < 5; ++$i){
+			$n = $random->nextBoundedInt(64);
+			$dx = $n % 8;
+			$dz = intdiv($n, 8);
+			if($dx === 0 || $dx === 7 || $dz === 0 || $dz === 7){
+				$centres[] = [$dx - 3, $dz - 3];
+			}
+		}
+		$patch = [];
+		foreach($centres as [$cx, $cz]){
+			for($dx = -2; $dx <= 2; ++$dx){
+				for($dz = -2; $dz <= 2; ++$dz){
+					if(abs($dx) + abs($dz) < 4){
+						$patch[$cx + $dx][$cz + $dz] = true;
+					}
+				}
+			}
 		}
 		$podzol = VanillaBlocks::PODZOL();
-		for($dx = -5; $dx <= 6; ++$dx){
-			for($dz = -5; $dz <= 6; ++$dz){
-				if(($dx - 0.5) ** 2 + ($dz - 0.5) ** 2 > $random->nextRange(9, 36)){
-					continue;
-				}
-				$ground = $tx->fetchBlockAt($x + $dx, $y - 1, $z + $dz);
-				if($ground->getTypeId() !== BlockTypeIds::FARMLAND &&
-					($ground->hasTypeTag(BlockTypeTags::DIRT) || $ground->hasTypeTag(BlockTypeTags::MUD)) &&
-					!$tx->fetchBlockAt($x + $dx, $y, $z + $dz)->isSolid()){
-					$tx->addBlockAt($x + $dx, $y - 1, $z + $dz, $podzol);
-				}
-			}
-		}
-	}
-
-	private function jungle(BlockTransaction $tx, int $x, int $y, int $z, int $top, Random $random) : void{
-		$side = $random->nextBoundedInt(4);
-		for($yy = $top - 5; $yy > $y + intdiv($this->treeHeight, 3); $yy -= $random->nextRange(5, 7)){
-			[$dx, $dz] = self::SIDES[$side];
-			$side = ($side + $random->nextRange(1, 3)) % 4;
-			$bx = $x + ($dx > 0 ? 1 : 0);
-			$bz = $z + ($dz > 0 ? 1 : 0);
-			$by = $yy;
-			$length = $random->nextRange(2, 4);
-			for($step = 1; $step <= $length; ++$step){
-				$ny = $yy + intdiv($step, 2);
-				$block = $tx->fetchBlockAt($bx + $dx, $ny, $bz + $dz);
-				if(!$block instanceof Air && !$block instanceof Leaves){
-					break;
-				}
-				$bx += $dx;
-				$bz += $dz;
-				$by = $ny;
-				$tx->addBlockAt($bx, $by, $bz, $this->trunkBlock);
-			}
-			$bx -= max($dx, 0);
-			$bz -= max($dz, 0);
-			$this->layer($tx, $bx, $by, $bz, 2, $random);
-			$this->layer($tx, $bx, $by + 1, $bz, 1, $random);
-		}
-		foreach([2, 3, 4] as $i => $radius){
-			$this->layer($tx, $x, $top - $i, $z, $radius, $random);
-		}
-		foreach(self::SIDES as [$dx, $dz, $face]){
-			$vine = VanillaBlocks::VINES()->setFace($face, true);
-			for($i = 0; $i < 2; ++$i){
-				$vx = $x + ($dx === 0 ? $i : ($dx > 0 ? 2 : -1));
-				$vz = $z + ($dz === 0 ? $i : ($dz > 0 ? 2 : -1));
-				for($yy = $y + 1; $yy < $top - 2; ++$yy){
-					if($random->nextBoundedInt(3) !== 0 && $tx->fetchBlockAt($vx, $yy, $vz) instanceof Air){
-						$tx->addBlockAt($vx, $yy, $vz, $vine);
+		foreach($patch as $dx => $row){
+			foreach($row as $dz => $_){
+				for($yy = $y + 1; $yy >= max($minY, $y - 4); --$yy){
+					$block = $tx->fetchBlockAt($x + $dx, $yy, $z + $dz);
+					if(self::isSoil($block)){
+						if(!$block->hasSameTypeId($podzol) && $block->getTypeId() !== BlockTypeIds::FARMLAND){
+							$tx->addBlockAt($x + $dx, $yy, $z + $dz, $podzol);
+						}
+						break;
+					}
+					if($yy < $y - 1 && !$block instanceof Air){
+						break;
 					}
 				}
 			}
 		}
 	}
 
-	private function oak(BlockTransaction $tx, int $x, int $top, int $z, Random $random) : void{
-		foreach(self::SIDES as [$dx, $dz]){
-			if($random->nextBoundedInt(3) === 0){
-				continue;
+	private function jungle(BlockTransaction $tx, ChunkManager $world, int $x, int $y, int $z, int $top, Random $random) : bool{
+		$lowest = $y + intdiv($this->treeHeight, 2);
+		for($yy = $top - 2 - $random->nextBoundedInt(4); $yy > $lowest; $yy -= $random->nextRange(2, 5)){
+			$angle = 2 * M_PI * $random->nextFloat();
+			$dx = cos($angle);
+			$dz = sin($angle);
+			$bx = $x;
+			$bz = $z;
+			for($i = 0; $i < 5; ++$i){
+				$bx = $x + (int) (1.5 + $i * $dx);
+				$bz = $z + (int) (1.5 + $i * $dz);
+				$by = $yy - 3 + intdiv($i, 2);
+				$block = $tx->fetchBlockAt($bx, $by, $bz);
+				if($this->canOverride($block)){
+					$tx->addBlockAt($bx, $by, $bz, $this->trunkBlock);
+				}elseif(!$block->hasSameTypeId($this->trunkBlock)){
+					continue 2;
+				}
 			}
-			$bx = $x + ($dx > 0 ? 2 : $dx);
-			$bz = $z + ($dz > 0 ? 2 : $dz);
-			$length = $random->nextRange(2, 4);
-			for($i = 2; $i <= $length; ++$i){
-				$tx->addBlockAt($bx, $top - $i, $bz, $this->trunkBlock);
+			$depth = $random->nextRange(2, 3);
+			if($world instanceof World && !self::isAreaLoaded($world, $bx, $bz, $depth)){
+				return false;
 			}
-			$this->layer($tx, $bx, $top - 3, $bz, 1, $random);
+			for($i = 0; $i < $depth; ++$i){
+				$this->layer($tx, $bx, $yy - $i, $bz, $i + 1, 1);
+			}
 		}
-		foreach([2, 3, 3] as $i => $radius){
-			$this->layer($tx, $x, $top - $i, $z, $radius, $random);
+		for($i = 0; $i < 3; ++$i){
+			$this->layer($tx, $x, $top - $i, $z, $i + 3);
+		}
+		return true;
+	}
+
+	private function oak(BlockTransaction $tx, int $x, int $top, int $z, Random $random) : void{
+		for($dx = -1; $dx <= 2; ++$dx){
+			for($dz = -1; $dz <= 2; ++$dz){
+				if(($dx >= 0 && $dx <= 1 && $dz >= 0 && $dz <= 1) || $random->nextBoundedInt(3) !== 0){
+					continue;
+				}
+				$length = $random->nextRange(2, 4);
+				for($i = 0; $i < $length; ++$i){
+					$yy = $top - 2 - $i;
+					if(!$this->canOverride($tx->fetchBlockAt($x + $dx, $yy, $z + $dz))){
+						break;
+					}
+					$tx->addBlockAt($x + $dx, $yy, $z + $dz, $this->trunkBlock);
+				}
+				for($u = -2; $u <= 2; ++$u){
+					for($v = -2; $v <= 2; ++$v){
+						if(abs($u) + abs($v) < 4){
+							$this->leaf($tx, $x + $dx + 1 + $u, $top - 2, $z + $dz + 1 + $v);
+						}
+						if(abs($u) <= 1 && abs($v) <= 1){
+							$this->leaf($tx, $x + $dx + 1 + $u, $top - 1, $z + $dz + 1 + $v);
+						}
+					}
+				}
+			}
+		}
+		for($dx = -2; $dx <= 5; ++$dx){
+			for($dz = -2; $dz <= 5; ++$dz){
+				if(($dx >= -1 && $dx <= 3) || ($dz >= -1 && $dz <= 3)){
+					$this->leaf($tx, $x + $dx, $top - 1, $z + $dz);
+				}
+				if($dx >= -1 && $dx <= 4 && $dz >= -1 && $dz <= 4){
+					$this->leaf($tx, $x + $dx, $top - 2, $z + $dz);
+				}
+			}
+		}
+		$this->layer($tx, $x + 1, $top, $z + 1, 2);
+		if($random->nextBoolean()){
+			$this->layer($tx, $x + 1, $top + 1, $z + 1, 0);
+		}
+	}
+
+	private function vines(BlockTransaction $tx, int $x, int $bottom, int $z, int $end, Random $random, int $chance, int $outOf) : void{
+		foreach(self::SIDES as [$dx, $dz, $face]){
+			$vine = VanillaBlocks::VINES()->setFace($face, true);
+			for($i = 0; $i < 2; ++$i){
+				$vx = $x + ($dx === 0 ? $i : ($dx > 0 ? 2 : -1));
+				$vz = $z + ($dz === 0 ? $i : ($dz > 0 ? 2 : -1));
+				for($yy = $bottom; $yy < $end; ++$yy){
+					if($random->nextBoundedInt($outOf) >= $chance){
+						continue;
+					}
+					$block = $tx->fetchBlockAt($vx, $yy, $vz);
+					if(($block instanceof Air || ($this->isOak() && $block === $this->leafBlock)) &&
+						$tx->fetchBlockAt($vx - $dx, $yy, $vz - $dz)->hasSameTypeId($this->trunkBlock)){
+						$tx->addBlockAt($vx, $yy, $vz, $vine);
+					}
+				}
+			}
 		}
 	}
 }

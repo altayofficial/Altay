@@ -303,7 +303,9 @@ class ItemStackRequestExecutor{
 	 * @throws ItemStackRequestProcessException
 	 */
 	private function assertDoingCrafting() : void{
-		if(!$this->specialTransaction instanceof CraftingTransaction && !$this->specialTransaction instanceof EnchantingTransaction){
+		if(!$this->specialTransaction instanceof CraftingTransaction &&
+			!$this->specialTransaction instanceof EnchantingTransaction &&
+			!$this->specialTransaction instanceof LoomTransaction){
 			if($this->specialTransaction === null){
 				throw new ItemStackRequestProcessException("Expected CraftRecipe or CraftRecipeAuto action to precede this action");
 			}else{
@@ -354,11 +356,10 @@ class ItemStackRequestExecutor{
 				throw new ItemStackRequestProcessException("Unexpected loom action");
 			}
 			$type = BannerPatternTypeIdMap::getInstance()->fromId($action->getPatternId());
-			$result = $type === null ? null : $window->getResult($type, $action->getRepetitions());
-			if($result === null){
+			if($type === null || ($result = $window->getResult($type, $action->getRepetitions())) === null){
 				throw new ItemStackRequestProcessException("Invalid loom pattern or ingredients");
 			}
-			$this->specialTransaction = new LoomTransaction($this->player, $window, $result);
+			$this->specialTransaction = new LoomTransaction($this->player, $window, $type, $result);
 			$this->setNextCreatedItem($result);
 		}elseif($action instanceof CraftRecipeStackRequestAction){
 			$window = $this->player->getCurrentWindow();

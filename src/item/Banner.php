@@ -32,6 +32,7 @@ use pocketmine\data\bedrock\BannerPatternTypeIdMap;
 use pocketmine\data\bedrock\DyeColorIdMap;
 use pocketmine\data\runtime\RuntimeDataDescriber;
 use pocketmine\nbt\tag\CompoundTag;
+use pocketmine\nbt\tag\IntTag;
 use pocketmine\nbt\tag\ListTag;
 use function count;
 
@@ -91,6 +92,11 @@ class Banner extends ItemBlockWallOrFloor{
 	protected function deserializeCompoundTag(CompoundTag $tag) : void{
 		parent::deserializeCompoundTag($tag);
 
+		$type = $tag->getTag(TileBanner::TAG_TYPE);
+		if($type instanceof IntTag && $type->getValue() === TileBanner::TYPE_NORMAL){
+			$tag->removeTag(TileBanner::TAG_TYPE);
+		}
+
 		$this->patterns = [];
 
 		$colorIdMap = DyeColorIdMap::getInstance();
@@ -110,10 +116,6 @@ class Banner extends ItemBlockWallOrFloor{
 
 	protected function serializeCompoundTag(CompoundTag $tag) : void{
 		parent::serializeCompoundTag($tag);
-
-		if($tag->getTag(TileBanner::TAG_TYPE) === null){
-			$tag->setInt(TileBanner::TAG_TYPE, TileBanner::TYPE_NORMAL);
-		}
 
 		if(count($this->patterns) > 0){
 			$patterns = new ListTag();

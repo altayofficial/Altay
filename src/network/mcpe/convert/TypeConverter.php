@@ -27,6 +27,7 @@ namespace pocketmine\network\mcpe\convert;
 
 use pmmp\encoding\ByteBufferReader;
 use pmmp\encoding\ByteBufferWriter;
+use pocketmine\block\tile\Banner as TileBanner;
 use pocketmine\block\tile\Container;
 use pocketmine\block\VanillaBlocks;
 use pocketmine\crafting\ComplexAliasRecipeIngredient;
@@ -38,6 +39,7 @@ use pocketmine\data\bedrock\BedrockDataFiles;
 use pocketmine\data\bedrock\item\BlockItemIdMap;
 use pocketmine\data\bedrock\item\ItemTypeNames;
 use pocketmine\data\SavedDataLoadingException;
+use pocketmine\item\Banner;
 use pocketmine\item\Item;
 use pocketmine\item\VanillaItems;
 use pocketmine\nbt\LittleEndianNbtSerializer;
@@ -297,6 +299,10 @@ class TypeConverter{
 			$nbt = null;
 		}else{
 			$nbt = $this->cleanupUnnecessaryItemNBT($nbt);
+		}
+		if($itemStack instanceof Banner && $nbt?->getTag(TileBanner::TAG_TYPE) === null){
+			$nbt ??= new CompoundTag();
+			$nbt->setInt(TileBanner::TAG_TYPE, TileBanner::TYPE_NORMAL);
 		}
 
 		$idMeta = $this->itemTranslator->toNetworkIdQuiet($itemStack);

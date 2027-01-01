@@ -145,7 +145,13 @@ class Sapling extends Flowable{
 		if($ev->isCancelled() || ($tree instanceof LargeTree && !$tree->hasBase($transaction, $origin))){
 			return false;
 		}
-		return $transaction->apply();
+		if(!$transaction->apply()){
+			return false;
+		}
+		if($tree instanceof LargeTree){
+			$world->skipInitialLeafDecay($transaction);
+		}
+		return true;
 	}
 
 	public function getFuelTime() : int{

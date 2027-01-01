@@ -38,6 +38,7 @@ use pocketmine\timings\TimingsHandler;
 use pocketmine\world\format\Chunk;
 use pocketmine\world\SimpleChunkManager;
 use pocketmine\world\World;
+use function range;
 
 final class SaplingTest extends TestCase{
 	private const CORNERS = [[7, 7], [7, 8], [8, 7], [8, 8]];
@@ -87,6 +88,31 @@ final class SaplingTest extends TestCase{
 					self::assertSame($log, $world->getBlockAt($tx, 2, $tz)->getTypeId());
 				}
 			}
+		}
+	}
+
+	public function testCanopyAboveLargeTreeTrunk() : void{
+		foreach([
+			[VanillaBlocks::SPRUCE_SAPLING(), BlockTypeIds::SPRUCE_LEAVES, 13, 29, range(7, 8)],
+			[VanillaBlocks::JUNGLE_SAPLING(), BlockTypeIds::JUNGLE_LEAVES, 10, 31, range(4, 11)],
+			[VanillaBlocks::DARK_OAK_SAPLING(), BlockTypeIds::DARK_OAK_LEAVES, 6, 9, range(6, 11)],
+			[VanillaBlocks::PALE_OAK_SAPLING(), BlockTypeIds::PALE_OAK_LEAVES, 6, 9, range(6, 11)]
+		] as [$sapling, $leaves, $minHeight, $maxHeight, $expected]){
+			$world = $this->plant($sapling);
+			self::assertTrue($this->fertilize($world));
+			$height = 0;
+			while($world->getBlockAt(7, $height + 1, 7) instanceof Wood){
+				++$height;
+			}
+			self::assertGreaterThanOrEqual($minHeight, $height);
+			self::assertLessThanOrEqual($maxHeight, $height);
+			$row = [];
+			for($x = 0; $x < Chunk::EDGE_LENGTH; ++$x){
+				if($world->getBlockAt($x, $height + 1, 8)->getTypeId() === $leaves){
+					$row[] = $x;
+				}
+			}
+			self::assertSame($expected, $row);
 		}
 	}
 

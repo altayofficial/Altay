@@ -50,6 +50,7 @@ enum TreeType{
 	case CRIMSON;
 	case WARPED;
 	case AZALEA;
+	case PALE_OAK;
 	//TODO: cherry blossom, mangrove
 	//TODO: perhaps huge mushrooms should be here too???
 
@@ -64,6 +65,7 @@ enum TreeType{
 			self::CRIMSON => "Crimson",
 			self::WARPED => "Warped",
 			self::AZALEA => "Azalea",
+			self::PALE_OAK => "Pale Oak",
 		};
 	}
 }

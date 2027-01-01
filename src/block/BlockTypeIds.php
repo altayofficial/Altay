@@ -909,8 +909,9 @@ final class BlockTypeIds{
 	public const ORANGE_POPLAR_LEAVES = 10876;
 	public const RED_POPLAR_LEAVES = 10877;
 	public const YELLOW_POPLAR_LEAVES = 10878;
+	public const PALE_OAK_SAPLING = 10879;
 
-	public const FIRST_UNUSED_BLOCK_ID = 10879;
+	public const FIRST_UNUSED_BLOCK_ID = 10880;
 
 	private static int $nextDynamicId = self::FIRST_UNUSED_BLOCK_ID;
 

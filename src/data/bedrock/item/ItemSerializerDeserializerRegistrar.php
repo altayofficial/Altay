@@ -270,6 +270,16 @@ final class ItemSerializerDeserializerRegistrar{
 		$this->map1to1Item(Ids::FERMENTED_SPIDER_EYE, Items::FERMENTED_SPIDER_EYE());
 		$this->map1to1Item(Ids::FIREWORK_ROCKET, Items::FIREWORK_ROCKET());
 		$this->map1to1Item(Ids::FIRE_CHARGE, Items::FIRE_CHARGE());
+		$this->map1to1Item(Ids::BORDURE_INDENTED_BANNER_PATTERN, Items::BORDURE_INDENTED_BANNER_PATTERN());
+		$this->map1to1Item(Ids::CREEPER_BANNER_PATTERN, Items::CREEPER_BANNER_PATTERN());
+		$this->map1to1Item(Ids::FIELD_MASONED_BANNER_PATTERN, Items::FIELD_MASONED_BANNER_PATTERN());
+		$this->map1to1Item(Ids::FLOW_BANNER_PATTERN, Items::FLOW_BANNER_PATTERN());
+		$this->map1to1Item(Ids::FLOWER_BANNER_PATTERN, Items::FLOWER_BANNER_PATTERN());
+		$this->map1to1Item(Ids::GLOBE_BANNER_PATTERN, Items::GLOBE_BANNER_PATTERN());
+		$this->map1to1Item(Ids::GUSTER_BANNER_PATTERN, Items::GUSTER_BANNER_PATTERN());
+		$this->map1to1Item(Ids::MOJANG_BANNER_PATTERN, Items::MOJANG_BANNER_PATTERN());
+		$this->map1to1Item(Ids::PIGLIN_BANNER_PATTERN, Items::PIGLIN_BANNER_PATTERN());
+		$this->map1to1Item(Ids::SKULL_BANNER_PATTERN, Items::SKULL_BANNER_PATTERN());
 		$this->map1to1Item(Ids::FISHING_ROD, Items::FISHING_ROD());
 		$this->map1to1Item(Ids::FLINT, Items::FLINT());
 		$this->map1to1Item(Ids::FLINT_AND_STEEL, Items::FLINT_AND_STEEL());

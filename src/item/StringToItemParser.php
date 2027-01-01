@@ -1422,6 +1422,16 @@ final class StringToItemParser extends StringToTParser{
 		$result->register("cooked_rabbit", fn() => Items::COOKED_RABBIT());
 		$result->register("cooked_salmon", fn() => Items::COOKED_SALMON());
 		$result->register("cookie", fn() => Items::COOKIE());
+		$result->register("bordure_indented_banner_pattern", fn() => Items::BORDURE_INDENTED_BANNER_PATTERN());
+		$result->register("creeper_banner_pattern", fn() => Items::CREEPER_BANNER_PATTERN());
+		$result->register("field_masoned_banner_pattern", fn() => Items::FIELD_MASONED_BANNER_PATTERN());
+		$result->register("flow_banner_pattern", fn() => Items::FLOW_BANNER_PATTERN());
+		$result->register("flower_banner_pattern", fn() => Items::FLOWER_BANNER_PATTERN());
+		$result->register("globe_banner_pattern", fn() => Items::GLOBE_BANNER_PATTERN());
+		$result->register("guster_banner_pattern", fn() => Items::GUSTER_BANNER_PATTERN());
+		$result->register("mojang_banner_pattern", fn() => Items::MOJANG_BANNER_PATTERN());
+		$result->register("piglin_banner_pattern", fn() => Items::PIGLIN_BANNER_PATTERN());
+		$result->register("skull_banner_pattern", fn() => Items::SKULL_BANNER_PATTERN());
 		$result->register("cushion", fn() => Items::CUSHION());
 		$result->register("copper_axe", fn() => Items::COPPER_AXE());
 		$result->register("copper_boots", fn() => Items::COPPER_BOOTS());

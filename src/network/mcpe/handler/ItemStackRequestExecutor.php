@@ -26,7 +26,10 @@ declare(strict_types=1);
 namespace pocketmine\network\mcpe\handler;
 
 use pocketmine\block\inventory\EnchantInventory;
+use pocketmine\block\inventory\LoomInventory;
+use pocketmine\crafting\BannerDuplicateRecipe;
 use pocketmine\crafting\CraftingResultTransfer;
+use pocketmine\data\bedrock\BannerPatternTypeIdMap;
 use pocketmine\inventory\Inventory;
 use pocketmine\inventory\transaction\action\CreateItemAction;
 use pocketmine\inventory\transaction\action\DestroyItemAction;
@@ -34,6 +37,7 @@ use pocketmine\inventory\transaction\action\DropItemAction;
 use pocketmine\inventory\transaction\CraftingTransaction;
 use pocketmine\inventory\transaction\EnchantingTransaction;
 use pocketmine\inventory\transaction\InventoryTransaction;
+use pocketmine\inventory\transaction\LoomTransaction;
 use pocketmine\inventory\transaction\TransactionBuilder;
 use pocketmine\inventory\transaction\TransactionBuilderInventory;
 use pocketmine\item\Durable;
@@ -53,6 +57,7 @@ use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\DropStackReque
 use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\ItemStackRequest;
 use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\ItemStackRequestAction;
 use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\ItemStackRequestSlotInfo;
+use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\LoomStackRequestAction;
 use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\MineBlockStackRequestAction;
 use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\PlaceStackRequestAction;
 use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\SwapStackRequestAction;
@@ -243,7 +248,9 @@ class ItemStackRequestExecutor{
 		}
 		$craftingManager = $this->player->getServer()->getCraftingManager();
 		$recipeIndex = $recipeId - CraftingDataCache::RECIPE_ID_OFFSET;
-		$recipe = $craftingManager->getCraftingRecipeFromIndex($recipeIndex);
+		$recipe = $recipeId === CraftingDataCache::BANNER_DUPLICATE_RECIPE_ID
+			? BannerDuplicateRecipe::fromGrid($this->player->getCraftingGrid())
+			: $craftingManager->getCraftingRecipeFromIndex($recipeIndex);
 		if($recipe === null){
 			throw new ItemStackRequestProcessException("No such crafting recipe index: $recipeIndex");
 		}
@@ -296,7 +303,9 @@ class ItemStackRequestExecutor{
 	 * @throws ItemStackRequestProcessException
 	 */
 	private function assertDoingCrafting() : void{
-		if(!$this->specialTransaction instanceof CraftingTransaction && !$this->specialTransaction instanceof EnchantingTransaction){
+		if(!$this->specialTransaction instanceof CraftingTransaction &&
+			!$this->specialTransaction instanceof EnchantingTransaction &&
+			!$this->specialTransaction instanceof LoomTransaction){
 			if($this->specialTransaction === null){
 				throw new ItemStackRequestProcessException("Expected CraftRecipe or CraftRecipeAuto action to precede this action");
 			}else{
@@ -341,6 +350,17 @@ class ItemStackRequestExecutor{
 			}
 
 			$this->setNextCreatedItem($item, true);
+		}elseif($action instanceof LoomStackRequestAction){
+			$window = $this->player->getCurrentWindow();
+			if(!$window instanceof LoomInventory || $this->specialTransaction !== null){
+				throw new ItemStackRequestProcessException("Unexpected loom action");
+			}
+			$type = BannerPatternTypeIdMap::getInstance()->fromId($action->getPatternId());
+			if($type === null || ($result = $window->getResult($type, $action->getRepetitions())) === null){
+				throw new ItemStackRequestProcessException("Invalid loom pattern or ingredients");
+			}
+			$this->specialTransaction = new LoomTransaction($this->player, $window, $type, $result);
+			$this->setNextCreatedItem($result);
 		}elseif($action instanceof CraftRecipeStackRequestAction){
 			$window = $this->player->getCurrentWindow();
 			if($window instanceof EnchantInventory){

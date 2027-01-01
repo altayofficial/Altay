@@ -369,8 +369,18 @@ final class ItemTypeIds{
 	public const POPLAR_HANGING_SIGN = 20328;
 	public const POPLAR_BOAT = 20329;
 	public const CUSHION = 20330;
+	public const BORDURE_INDENTED_BANNER_PATTERN = 20331;
+	public const CREEPER_BANNER_PATTERN = 20332;
+	public const FIELD_MASONED_BANNER_PATTERN = 20333;
+	public const FLOW_BANNER_PATTERN = 20334;
+	public const FLOWER_BANNER_PATTERN = 20335;
+	public const GLOBE_BANNER_PATTERN = 20336;
+	public const GUSTER_BANNER_PATTERN = 20337;
+	public const MOJANG_BANNER_PATTERN = 20338;
+	public const PIGLIN_BANNER_PATTERN = 20339;
+	public const SKULL_BANNER_PATTERN = 20340;
 
-	public const FIRST_UNUSED_ITEM_ID = 20331;
+	public const FIRST_UNUSED_ITEM_ID = 20341;
 
 	private static int $nextDynamicId = self::FIRST_UNUSED_ITEM_ID;
 
